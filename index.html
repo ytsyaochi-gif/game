@@ -2330,7 +2330,7 @@ for(let i=0;i<18;i++){W.add("box",-60-i*4,.3+i*.5,-18-Math.sin(i*.5)*6,3,.5,3,0x
 for(let z=-30;z<=30;z+=10){W.add("cyl",-128,5,z,1.6,10,1.6,0xf8fafc);W.add("box",-128,10.3,z,2.4,.6,2.4,0xfbbf24);block(-128,z,1);}
 const wg=new THREE.Group();W.build(wg);scene.add(wg);
 const clouds=new THREE.Group();
-const frame0=frame;frame=now=>{requestAnimationFrame(frame);const dt=Math.min(.04,(now-last)/1000),t=now/1000;last=now;if(!paused)step(dt,t);
+const frame0=frame;frame=now=>{requestAnimationFrame(frame);const dt=Math.min(.05,(now-last)/1000),t=now/1000;last=now;if(!paused)step(dt,t);
  const near=paused?null:nearest();$("hint").classList.toggle("hidden",!near);if(near)$("hint").textContent=near[0].replace("E：","[E] ");
  const moving=keys.KeyW||keys.KeyS||keys.KeyA||keys.KeyD,a=moving?1:.15,ph=moving?bob:t*2;shake=Math.max(0,shake-dt);swingT=Math.max(0,swingT-dt);
  camera.position.set(hero.position.x+rnd(-shake,shake)*.5,hero.position.y+1.8+Math.sin(ph*2)*.04*a+rnd(-shake,shake)*.5,hero.position.z);camera.rotation.set(pitch,yaw,0);
@@ -2343,7 +2343,7 @@ const frame0=frame;frame=now=>{requestAnimationFrame(frame);const dt=Math.min(.0
  updatePhase1Characters(dt, t, hero.position, npcs, guards, foes, S, progress);
  tiles.forEach(c=>c.g.visible=Math.hypot(c.x-hero.position.x,c.z-hero.position.z)<420);
  items.forEach(o=>o.m.rotation.y=t*2);spinners.forEach((m,i)=>m.rotation.z=t*(i%2?.6:-.6));
- updatePhase2World(dt, t); if(window.updateModernCity)window.updateModernCity(t); if(window.updateFinalWorld)window.updateFinalWorld(dt, t); if(window.updateFinalWorld)window.updateFinalWorld(dt, t); if(window.updateFinalWorld)window.updateFinalWorld(dt, t);
+ updatePhase2World(dt, t); if(window.updateModernCity)window.updateModernCity(t); if(window.updateFinalWorld)window.updateFinalWorld(dt, t); if(window.updateNpcUltimate)window.updateNpcUltimate(dt, t); if(window.updateFinalWorld)window.updateFinalWorld(dt, t); if(window.updateFinalWorld)window.updateFinalWorld(dt, t);
  if((hudT+=dt)>.033){hudT=0;hud();drawMap(yaw);}renderer.render(scene,camera);};
 const tmp=new THREE.Vector3();
 
@@ -2854,7 +2854,7 @@ const tmp=new THREE.Vector3();
     $("npcSay").classList.add("show");
     clearTimeout(npcSayT); npcSayT = setTimeout(() => $("npcSay").classList.remove("show"), 2900);
   }
-  const peaceTargets = () => [
+  const peaceTargets = () => [...(window.__cityCitizens || []).map((c) => ({ g: c.g, name: c.name, kind: "npc", x: c.g.position.x, z: c.g.position.z })),
     ...npcs.map((n) => ({ g: n.g, name: n.q.npc, kind: "npc", x: n.q.x, z: n.q.z })),
     ...guards.map((g) => ({ g: g.g, name: "王國衛兵", kind: "guard", x: g.g.position.x, z: g.g.position.z })),
     ...p3Vendors.map((v) => ({ g: v.g, name: v.name, kind: "vendor", x: v.x, z: v.z }))
@@ -3177,49 +3177,10 @@ const tmp=new THREE.Vector3();
   });
 
   // 衛兵防穿牆安全巡邏（沿半徑 15.8 順暢繞開任何障礙）
-  window.p4UpdateGuardPos = function (g, dt, t) {
-    const a = g.a + t * 0.15;
-    const prevX = g.g.position.x, prevZ = g.g.position.z;
-    const target = { x: Math.cos(a) * 15.8, z: Math.sin(a) * 15.8 };
-    p4ResolveNpcPos(target, 0.75);
-    g.g.position.set(target.x, 0, target.z);
-    const vx = target.x - prevX, vz = target.z - prevZ;
-    g.g.rotation.y = Math.hypot(vx, vz) > 0.002 ? Math.atan2(vx, vz) : -a;
-  };
+  window.updateUltimateGuard = null; window.p4UpdateGuardPos = function (g, dt, t) { if (window.updateUltimateGuard) window.updateUltimateGuard(g, dt, t); };
 
   // 和平 NPC 驚嚇閃避跳動（世界座標嚴格經過 p4ResolveNpcPos，絕不退進牆裡！）
-  window.p4UpdatePeaceShock = function (dt, t) {
-    const allPeace = [...npcs.map((n) => ({ g: n.g, bx: n.q.x, bz: n.q.z })), ...guards.map((g) => ({ g: g.g, bx: g.g.position.x, bz: g.g.position.z, isGuard: true })), ...(window.__p3Vendors || []).map((v) => ({ g: v.g, bx: v.x, bz: v.z }))];
-    allPeace.forEach(({ g, bx, bz, isGuard }) => {
-      const ud = g.userData;
-      if (!ud || !(ud.shockT > 0)) return;
-      ud.shockT -= dt;
-      const k = Math.max(0, ud.shockT / 1.6);
-      const hop = Math.max(0, Math.sin(Math.min(1, (1 - k) * 4) * Math.PI)) * 0.62;
-      const push = Math.sin(k * Math.PI) * 0.55;
-      if (ud.anim && ud.anim.rigRoot) {
-        ud.anim.rigRoot.position.y = hop;
-        ud.anim.rigRoot.position.z = 0; // 不再用局部 -Z 盲退穿牆
-        ud.anim.leftArm.armPivot.rotation.x = -2.35;
-        ud.anim.rightArm.armPivot.rotation.x = -2.35;
-      }
-      if (!isGuard) {
-        const cand = { x: bx + (ud.shockDirX || 0) * push, z: bz + (ud.shockDirZ || 0) * push };
-        p4ResolveNpcPos(cand, 0.72);
-        g.position.set(cand.x, 0, cand.z);
-      }
-      if (ud.shockBadge) {
-        ud.shockBadge.visible = true;
-        ud.shockBadge.position.y = 2.75 + hop + Math.sin(t * 16) * 0.06;
-        ud.shockBadge.scale.setScalar(1 + Math.sin(t * 18) * 0.08);
-      }
-      if (ud.shockT <= 0) {
-        if (ud.anim && ud.anim.rigRoot) ud.anim.rigRoot.position.set(0, 0, 0);
-        if (!isGuard) g.position.set(bx, 0, bz);
-        if (ud.shockBadge) ud.shockBadge.visible = false;
-      }
-    });
-  };
+  window.updateUltimatePeaceShock = null; window.p4UpdatePeaceShock = function (dt, t) { if (window.updateUltimatePeaceShock) window.updateUltimatePeaceShock(dt, t); };
 
   // ---- 3. 武器精緻定錨 (0.34, -0.28, -0.58)＋微朝準心 rotY=0.06＋滑鼠慣性 Sway＋LED 指示燈 ----
   let lastYawP4 = yaw, lastPitchP4 = pitch, swayX = 0, swayY = 0;
@@ -5157,6 +5118,360 @@ const tmp=new THREE.Vector3();
       setTimeout(() => inp.focus(), 60);
       inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); tryEnter(hasSavedGame() ? false : true); } };
     }
+  };
+})();
+
+// ===== NPC 體驗與熱鬧都市終極模組（防分身重疊＋事前預判零瞬移＋16 位散步市民） =====
+(() => {
+  "use strict";
+  const MIN_SEP = 1.82;
+  const PLAZA_MAX_R = 47.5;
+  const wrapA = (c, t, a) => { let d = ((t - c + Math.PI) % (Math.PI * 2)) - Math.PI; if (d < -Math.PI) d += Math.PI * 2; return c + d * Math.min(1, a); };
+  const rndU = (a, b) => a + Math.random() * (b - a);
+  const pickU = (arr) => arr[Math.floor(Math.random() * arr.length)];
+
+  const STATIC_BOXES = [
+    { x: -20, z: -5.2, hw: 4.5, hd: 1.6 },
+    ...[[-8.2,-36],[8.2,-36],[-8.2,-24],[8.2,-24],[-8.2,24],[8.2,24],[-8.2,36],[8.2,36]].map(([x, z]) => ({ x, z, hw: 1.35, hd: 2.2 })),
+    { x: 20, z: -10, hw: 4.6, hd: 4.6 }
+  ];
+  const STATIC_CIRCLES = [
+    { x: 0, z: -8, r: 4.45 },
+    { x: -10.5, z: -7.8, r: 3.6 },
+    { x: -7, z: 7, r: 2.05 },
+    { x: 7, z: 7, r: 2.05 }
+  ];
+
+  const citizens = [];
+  window.__cityCitizens = citizens;
+
+  // 1. 清除「未來科技裝備館」櫃台後方重複重疊的舊 NPC 分身（僅保留唯一一位凱恩）
+  const armory = window.__armoryNpc;
+  if (armory && armory.g) {
+    const dups = scene.children.filter((obj) => {
+      if (obj === armory.g || !obj.userData || obj.userData.species !== "human") return false;
+      return Math.abs(obj.position.x - SHOP.x) < 2.6 && obj.position.z > SHOP.z - 4.0 && obj.position.z < SHOP.z - 0.5;
+    });
+    dups.forEach((d) => scene.remove(d));
+  }
+
+  function allActors() {
+    const list = [];
+    npcs.forEach((n) => list.push({ id: "q:" + n.q.id, g: n.g, kind: "npc", ref: n }));
+    (window.__p3Vendors || []).forEach((v, i) => list.push({ id: "v:" + i, g: v.g, kind: "vendor", ref: v }));
+    if (window.__armoryNpc && window.__armoryNpc.g) list.push({ id: "armory", g: window.__armoryNpc.g, kind: "armory", ref: window.__armoryNpc });
+    guards.forEach((g, i) => list.push({ id: "g:" + i, g: g.g, kind: "guard", ref: g }));
+    citizens.forEach((c, i) => list.push({ id: "c:" + i, g: c.g, kind: "citizen", ref: c }));
+    return list;
+  }
+
+  function isSpotClear(x, z, selfG, pad = 0.72, checkRadius = true, checkShopBox = true, checkPeers = true) {
+    if (Math.abs(x) > SIZE - 4 || Math.abs(z) > SIZE - 4) return false;
+    if (checkRadius && Math.hypot(x, z) > PLAZA_MAX_R) return false;
+    if (Math.abs(z) <= 43 && x >= 34.2 && x <= 41.8 && Math.abs(z) > 2.9) return false;
+    if (z > -50 && Math.abs(x - (95 + Math.sin(z * 0.08) * 4)) < 5.2 && Math.abs(z) > 2.9) return false;
+    for (const w of walls) {
+      const min = w.r + pad;
+      if (w.r >= 2.2) {
+        if (Math.abs(x - w.x) < min && Math.abs(z - w.z) < min) return false;
+      } else {
+        if (Math.hypot(x - w.x, z - w.z) < min) return false;
+      }
+    }
+    for (const b of STATIC_BOXES) {
+      if (!checkShopBox && b.x === 20 && b.z === -10) continue;
+      if (Math.abs(x - b.x) < b.hw + pad && Math.abs(z - b.z) < b.hd + pad) return false;
+    }
+    for (const c of STATIC_CIRCLES) {
+      if (Math.hypot(x - c.x, z - c.z) < c.r + pad) return false;
+    }
+    if (checkPeers) {
+      for (const a of allActors()) {
+        if (a.g === selfG) continue;
+        if (Math.hypot(x - a.g.position.x, z - a.g.position.z) < MIN_SEP) return false;
+      }
+    }
+    return true;
+  }
+
+  function findNearestFree(x, z, selfG, useTownBound = true) {
+    if (isSpotClear(x, z, selfG, 0.72, useTownBound, useTownBound, true)) return { x, z };
+    for (let rad = 0.9; rad <= 9.5; rad += 0.65) {
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        const cx = x + Math.cos(a) * rad, cz = z + Math.sin(a) * rad;
+        if (isSpotClear(cx, cz, selfG, 0.72, useTownBound, useTownBound, true)) return { x: cx, z: cz };
+      }
+    }
+    return { x, z };
+  }
+
+  // 2. 生成 16 位各具特色的「熱鬧動態散步市民」
+  const CITIZEN_DEFS = [
+    { name: "林書豪", role: "科技工程師", x: 5.5, z: -13.5, sp: 1.75, opt: { hairStyle: "short", hairColor: 0x1e293b, eyeColor: 0x0f172a, primaryColor: 0x1d4ed8, accentColor: 0x38bdf8, suspenders: true, glasses: true, prop: "book" }, lines: ["剛把年終獎金放進星光銀行的複利帳戶，看著數字慢慢長大真療癒！", "寫程式跟記帳一樣，找到 Bug 才不會每月錢莫名其妙流光光～"] },
+    { name: "陳詩涵", role: "設計系學生", x: -5.5, z: -13.5, sp: 1.65, opt: { hairStyle: "twintails", hairColor: 0x5c341d, eyeColor: 0x7c2d12, primaryColor: 0xf472b6, secondaryColor: 0xfff1f2, accentColor: 0xfde047, bowTie: true, prop: "box" }, lines: ["我現在喝飲料前都會想『這是需要還是想要？』，一個月省下兩千多耶！", "中庭噴水池的水花在陽光下超像寶石，你也可以走過去看看喔！"] },
+    { name: "張志明", role: "晨跑上班族", x: 11.5, z: -2.0, sp: 3.3, opt: { hairStyle: "spiky", hairColor: 0x18181b, eyeColor: 0x292524, primaryColor: 0x16a34a, accentColor: 0xfacc15, hatType: "headband", expression: "happy" }, lines: ["呼～衝刺很耗藍色能量條，放開 Shift 一秒就能快速回滿體力啦！", "健康跟緊急預備金一樣，都是平常慢慢累積最安心！"] },
+    { name: "王美珠", role: "退休老師", x: -12.0, z: 3.5, sp: 1.3, opt: { hairStyle: "bun", hairColor: 0xcbd5e1, eyeColor: 0x44403c, primaryColor: 0x9f1239, accentColor: 0xfde047, glasses: true, prop: "bag" }, lines: ["年輕人記住囉：72 除以年報酬率，大概就是資產翻倍需要的年數喔。", "每天散步順便看看廣場英雄榜，看看今天誰最認真學習理財！"] },
+    { name: "黃建宏", role: "金融分析師", x: 6.5, z: -21.0, sp: 1.85, opt: { hairStyle: "short", hairColor: 0x292524, eyeColor: 0x1e3a8a, primaryColor: 0x0f172a, secondaryColor: 0xe2e8f0, accentColor: 0xfacc15, bowTie: true, prop: "scroll" }, lines: ["不要把所有雞蛋放進同一個籃子，分散投資遇到風浪才睡得著！", "如果有陌生人說『月賺 20% 穩賺不賠』，不用懷疑，直接打 165！"] },
+    { name: "周品妍", role: "手搖飲控", x: -6.5, z: -20.5, sp: 1.65, opt: { hairStyle: "bob", hairColor: 0x7c2d12, eyeColor: 0x713f12, primaryColor: 0xf97316, secondaryColor: 0xfffbeb, accentColor: 0xfacc15, expression: "happy" }, lines: ["以前每天一杯 75 元飲料，記帳後才嚇到一年竟然喝掉兩萬七！", "現在改成每週三杯，把省下的錢拿去買指數基金剛剛好～"] },
+    { name: "劉家瑋", role: "外送夥伴", x: 13.5, z: -16.0, sp: 2.35, opt: { hairStyle: "short", hairColor: 0x1f2937, eyeColor: 0x334155, primaryColor: 0x0284c7, accentColor: 0xfacc15, hatType: "cap", prop: "box" }, lines: ["跑外送最需要基本意外險跟預備金，小擦撞靠存款、大風險靠保險！", "統二超商 7-TWELVE 的咖啡超提神，剛去買了一杯準備繼續送單！"] },
+    { name: "吳佳穎", role: "慢跑運動員", x: -13.5, z: -18.5, sp: 3.45, opt: { hairStyle: "ponytail", hairColor: 0x3b2417, eyeColor: 0x0f766e, primaryColor: 0x06b6d4, accentColor: 0xffffff, hatType: "headband", expression: "happy" }, lines: ["定期定額就像長跑，不用猜高低點，重點是維持節奏與紀律！", "走過東邊的木頭小拱橋可以直通精靈森，風景超美的～"] },
+    { name: "蔡明哲", role: "事務所會計師", x: 4.0, z: 12.5, sp: 1.55, opt: { hairStyle: "short", hairColor: 0x44403c, eyeColor: 0x1e293b, primaryColor: 0x334155, secondaryColor: 0xf8fafc, accentColor: 0x38bdf8, suspenders: true, glasses: true, prop: "book" }, lines: ["記得買東西索取發票、保留憑證，合法申報扣除額才是聰明節稅！", "先記一週帳、再分類支出，你會突然看懂自己的現金流！"] },
+    { name: "楊雅婷", role: "超商常客", x: 18.2, z: 24.5, sp: 1.6, opt: { hairStyle: "twintails", hairColor: 0x27272a, eyeColor: 0x166534, primaryColor: 0x10b981, accentColor: 0xf97316, prop: "bag", expression: "happy" }, lines: ["剛從 7-TWELVE 統二超商出來！超商特價也要確認是不是自己真的需要喔。", "千萬別點簡訊裡的不明連結，也別把 6 位數 OTP 驗證碼唸給別人聽！"] },
+    { name: "許冠宇", role: "創業青年", x: -4.2, z: 13.5, sp: 1.9, opt: { hairStyle: "spiky", hairColor: 0x451a03, eyeColor: 0x7c2d12, primaryColor: 0xb91c1c, secondaryColor: 0xfef2f2, accentColor: 0xfacc15, cape: true, capeColor: 0x7f1d1d }, lines: ["創業最怕現金流斷掉，所以我把個人預備金跟公司帳目分開管！", "對了，未來科技裝備館的正門可以自由走進去喔，裡面的展示槍超帥！"] },
+    { name: "鄭淑芬", role: "社區志工", x: -14.5, z: 17.5, sp: 1.45, opt: { hairStyle: "bun", hairColor: 0x57534e, eyeColor: 0x44403c, primaryColor: 0x059669, accentColor: 0xfde047, apron: true, prop: "bag" }, lines: ["信用卡如果只繳最低應繳金額，剩下的循環利息最高可能飆到 15% 呢！", "我們廣場現在有 3D 即時英雄榜，連按鍵都不用按就能直接看排名！"] },
+    { name: "謝宇軒", role: "大三實習生", x: 6.2, z: 28.0, sp: 1.95, opt: { hairStyle: "short", hairColor: 0x1f2937, eyeColor: 0x1d4ed8, primaryColor: 0x64748b, accentColor: 0x38bdf8, hatType: "cap", expression: "smile" }, lines: ["剛領到第一筆實習薪水，決定先存 30% 當緊急預備金再規劃其他！", "按 B 鍵就能隨時打開金融圖鑑複習，超實用的！"] },
+    { name: "郭芷晴", role: "咖啡師", x: 20.5, z: 31.2, sp: 1.55, opt: { hairStyle: "bob", hairColor: 0x4a2c20, eyeColor: 0x78350f, primaryColor: 0xd6d3d1, secondaryColor: 0xffffff, accentColor: 0x92400e, apron: true, prop: "bread" }, lines: ["自己泡咖啡一杯只要 15 元，比外面買省五倍，風味還超棒！", "時間會像咖啡萃取一樣，讓複利慢慢把小錢變成大財富～"] },
+    { name: "洪偉翔", role: "電競玩家", x: -6.2, z: -31.5, sp: 2.05, opt: { hairStyle: "spiky", hairColor: 0x312e81, eyeColor: 0x22d3ee, primaryColor: 0x6d28d9, accentColor: 0x22d3ee, hatType: "headband", expression: "happy" }, lines: ["打怪前記得解鎖新槍啊！每次解鎖火力翻 2 倍，全境怪物也會跟著進化 2 倍！", "網購限時倒數三分鐘的超低價神裝，八成是一頁式詐騙，別手滑！"] },
+    { name: "曾子瑜", role: "音樂系學生", x: -13.2, z: 28.5, sp: 1.6, opt: { hairStyle: "ponytail", hairColor: 0x292524, eyeColor: 0x4f46e5, primaryColor: 0x4338ca, accentColor: 0xfde047, hatType: "beret", expression: "smile" }, lines: ["這座城市播放的《知識律動》背景音樂節奏超舒服，邊逛街邊學理財剛剛好！", "如果迷路了，直接點左上角小地圖或按 M 鍵就能展開全境戰術地圖喔！"] }
+  ];
+
+  if (typeof createDetailedCharacter === "function") {
+    CITIZEN_DEFS.forEach((d, idx) => {
+      const g = createDetailedCharacter(Object.assign({ withMarkers: false, waveOnApproach: true }, d.opt));
+      const pos = findNearestFree(d.x, d.z, g, true);
+      g.position.set(pos.x, 0, pos.z);
+      const yaw0 = rndU(0, Math.PI * 2);
+      g.rotation.y = yaw0;
+      scene.add(g);
+      citizens.push({
+        id: idx, name: d.name, role: d.role, lines: d.lines, g,
+        yaw: yaw0, speed: d.sp, pauseT: rndU(0, 3.5), walkT: rndU(4, 11),
+        waveT: 0, lookPoi: null, shockT: 0
+      });
+    });
+  }
+
+  // 3. 全地圖防重疊安全檢查（任意兩位角色距離 ≥ 1.8m）
+  function runGlobalAntiOverlap() {
+    for (let pass = 0; pass < 8; pass++) {
+      let movedAny = false;
+      const list = allActors();
+      for (let i = 0; i < list.length; i++) {
+        for (let j = i + 1; j < list.length; j++) {
+          const A = list[i], B = list[j];
+          const dx = B.g.position.x - A.g.position.x, dz = B.g.position.z - A.g.position.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist >= MIN_SEP) continue;
+          const prio = { armory: 5, npc: 4, vendor: 3, guard: 2, citizen: 1 };
+          const mover = prio[A.kind] <= prio[B.kind] ? A : B;
+          const anchor = mover === A ? B : A;
+          const useTownBound = mover.kind === "citizen" || mover.kind === "guard";
+          const safe = findNearestFree(
+            anchor.g.position.x + (dx === 0 && dz === 0 ? Math.cos(j) * 2.1 : (mover === A ? -dx : dx) / (dist || 1) * 2.1),
+            anchor.g.position.z + (dx === 0 && dz === 0 ? Math.sin(j) * 2.1 : (mover === A ? -dz : dz) / (dist || 1) * 2.1),
+            mover.g, useTownBound
+          );
+          mover.g.position.set(safe.x, 0, safe.z);
+          if (mover.kind === "npc" && mover.ref && mover.ref.q) { mover.ref.q.x = safe.x; mover.ref.q.z = safe.z; }
+          if (mover.kind === "vendor" && mover.ref) { mover.ref.x = safe.x; mover.ref.z = safe.z; }
+          movedAny = true;
+        }
+      }
+      if (!movedAny) break;
+    }
+  }
+  runGlobalAntiOverlap();
+
+  guards.forEach((g, i) => {
+    const startA = g.a !== undefined ? g.a : i * Math.PI * 0.5;
+    const p = findNearestFree(Math.cos(startA) * 15.8, Math.sin(startA) * 15.8, g.g, true);
+    g.g.position.set(p.x, 0, p.z);
+    g._yaw = -startA;
+    g._speed = 2.35;
+    g._turnTarget = null;
+    g.g.rotation.y = g._yaw;
+  });
+  runGlobalAntiOverlap();
+
+  // 4. 人形關節平滑動畫驅動
+  function animateActorRig(g, safeDt, t, moving, waving, startled) {
+    const an = g.userData && g.userData.anim; if (!an) return;
+    const br = Math.sin(t * 2.2 + an.phase);
+    an.bodyPivot.position.y = 0.72 + (moving ? Math.abs(Math.sin(t * 7.4 + an.phase)) * 0.042 : br * 0.013);
+    an.bodyPivot.scale.set(1 + br * 0.012, 1 + br * 0.016, 1 + br * 0.018);
+    an.blinkT -= safeDt; if (an.blinkT <= 0) { an.blinkS = 1; an.blinkT = rndU(2.4, 5.6); }
+    an.blinkS = Math.max(0, an.blinkS - safeDt * 6);
+    const eyeY = an.blinkS > 0 ? Math.max(0.08, Math.abs(Math.cos(an.blinkS * Math.PI))) : 1;
+    an.eyeGroups.forEach((e) => e.scale.y = eyeY);
+    if (startled) {
+      an.leftArm.armPivot.rotation.set(-2.35, 0, 0.35);
+      an.rightArm.armPivot.rotation.set(-2.35, 0, -0.35);
+      return;
+    }
+    an.waveW += ((waving ? 1 : 0) - an.waveW) * Math.min(1, safeDt * 6.5);
+    const st = moving ? Math.sin(t * 7.4 + an.phase) * 0.56 : 0;
+    an.leftLeg.legPivot.rotation.x = -st; an.rightLeg.legPivot.rotation.x = st;
+    an.leftLeg.kneePivot.rotation.x = moving ? Math.max(0, Math.sin(t * 7.4 + an.phase) * 0.65) : 0;
+    an.rightLeg.kneePivot.rotation.x = moving ? Math.max(0, Math.sin(t * 7.4 + an.phase + Math.PI) * 0.65) : 0;
+    const wv = an.waveW, wR = g.userData.waveRight !== false;
+    const rA = an.rightArm, lA = an.leftArm;
+    if (wR) {
+      lA.armPivot.rotation.set(-st * 0.72, 0, 0.12); lA.elbowPivot.rotation.set(moving ? -0.32 : -0.14, 0, 0);
+      rA.armPivot.rotation.set((st * 0.72) * (1 - wv) + (-2.22) * wv, 0, -0.12 * (1 - wv) + (-0.45) * wv);
+      rA.elbowPivot.rotation.set((moving ? -0.32 : -0.14) * (1 - wv) + (-0.45) * wv, 0, Math.sin(t * 7.8 + an.phase) * 0.42 * wv);
+    } else {
+      rA.armPivot.rotation.set(st * 0.45, 0, -0.14); rA.elbowPivot.rotation.set(-0.32, 0, 0);
+      lA.armPivot.rotation.set((-st * 0.72) * (1 - wv) + (-2.22) * wv, 0, 0.12 * (1 - wv) + 0.45 * wv);
+      lA.elbowPivot.rotation.set((moving ? -0.32 : -0.14) * (1 - wv) + (-0.45) * wv, 0, -Math.sin(t * 7.8 + an.phase) * 0.42 * wv);
+    }
+    if (an.capePivot) an.capePivot.rotation.x = (moving ? 0.26 : 0.06) + Math.sin(t * 2.8 + an.phase) * 0.06;
+  }
+
+  // 5. 零瞬移「事前預判＋平滑走回」步進器
+  function stepSmoothWalker(entity, safeDt, t, wantWalk) {
+    const pos = entity.g.position;
+    if (entity._turnTarget !== null && entity._turnTarget !== undefined) {
+      entity._yaw = wrapA(entity._yaw, entity._turnTarget, safeDt * 4.5);
+      entity.g.rotation.y = wrapA(entity.g.rotation.y, entity._yaw, safeDt * 6.0);
+      if (Math.abs(((entity._turnTarget - entity._yaw + Math.PI) % (Math.PI * 2)) - Math.PI) < 0.14) entity._turnTarget = null;
+      return false;
+    }
+    if (!wantWalk) return false;
+
+    const rFromCenter = Math.hypot(pos.x, pos.z);
+    if (rFromCenter > PLAZA_MAX_R) {
+      const toHome = Math.atan2(-pos.x, -pos.z);
+      entity._yaw = wrapA(entity._yaw, toHome, safeDt * 3.8);
+      entity.g.rotation.y = wrapA(entity.g.rotation.y, entity._yaw, safeDt * 6.0);
+      const stepX = pos.x + Math.sin(entity._yaw) * entity._speed * safeDt;
+      const stepZ = pos.z + Math.cos(entity._yaw) * entity._speed * safeDt;
+      if (isSpotClear(stepX, stepZ, entity.g, 0.72, false, true, true)) {
+        pos.x = stepX; pos.z = stepZ;
+        return true;
+      }
+      entity._turnTarget = entity._yaw + (Math.random() < 0.5 ? 1 : -1) * rndU(110, 155) * Math.PI / 180;
+      return false;
+    }
+
+    const dx = Math.sin(entity._yaw), dz = Math.cos(entity._yaw);
+    const nextX = pos.x + dx * entity._speed * safeDt, nextZ = pos.z + dz * entity._speed * safeDt;
+    const probeX = pos.x + dx * 0.95, probeZ = pos.z + dz * 0.95;
+    if (!isSpotClear(nextX, nextZ, entity.g, 0.72, true, true, true) || !isSpotClear(probeX, probeZ, entity.g, 0.68, true, true, true)) {
+      const turnDeg = rndU(110, 160) * (Math.random() < 0.5 ? 1 : -1);
+      entity._turnTarget = entity._yaw + turnDeg * Math.PI / 180;
+      return false;
+    }
+    pos.x = nextX; pos.z = nextZ;
+    entity.g.rotation.y = wrapA(entity.g.rotation.y, entity._yaw, safeDt * 6.0);
+    return true;
+  }
+
+  // 6. 覆寫守衛移動（事前預判＋平滑轉向）
+  window.updateUltimateGuard = function (g, dt, t) {
+    const safeDt = Math.min(Math.max(dt || 0.016, 0), 0.05);
+    if (g._yaw === undefined) { g._yaw = -g.a; g._speed = 2.35; g._turnTarget = null; }
+    const ud = g.g.userData;
+    if (ud && ud.shockT > 0) return;
+    if (g._turnTarget === null || g._turnTarget === undefined) {
+      const distC = Math.hypot(g.g.position.x, g.g.position.z);
+      const tangYaw = Math.atan2(-g.g.position.z, g.g.position.x);
+      if (distC > 12 && distC < 26) g._yaw = wrapA(g._yaw, tangYaw, safeDt * 0.55);
+    }
+    stepSmoothWalker(g, safeDt, t, true);
+  };
+
+  // 7. 覆寫驚嚇閃避（平滑走回，零瞬移）
+  window.updateUltimatePeaceShock = function (dt, t) {
+    const safeDt = Math.min(Math.max(dt || 0.016, 0), 0.05);
+    const list = [
+      ...npcs.map((n) => ({ g: n.g, homeX: n.q.x, homeZ: n.q.z, canWalkHome: true })),
+      ...(window.__p3Vendors || []).map((v) => ({ g: v.g, homeX: v.x, homeZ: v.z, canWalkHome: true })),
+      ...(window.__armoryNpc ? [{ g: window.__armoryNpc.g, homeX: window.__armoryNpc.x, homeZ: window.__armoryNpc.z, canWalkHome: false }] : []),
+      ...guards.map((g) => ({ g: g.g, homeX: g.g.position.x, homeZ: g.g.position.z, canWalkHome: false })),
+      ...citizens.map((c) => ({ g: c.g, homeX: c.g.position.x, homeZ: c.g.position.z, canWalkHome: false }))
+    ];
+    list.forEach(({ g, homeX, homeZ, canWalkHome }) => {
+      const ud = g.userData;
+      if (!ud) return;
+      if (ud.shockT > 0) {
+        ud.shockT = Math.max(0, ud.shockT - safeDt);
+        const k = ud.shockT / 1.6;
+        const hop = Math.max(0, Math.sin(Math.min(1, (1 - k) * 4) * Math.PI)) * 0.6;
+        if (ud.anim && ud.anim.rigRoot) {
+          ud.anim.rigRoot.position.y = hop;
+          ud.anim.rigRoot.position.z = 0;
+          ud.anim.leftArm.armPivot.rotation.x = -2.35;
+          ud.anim.rightArm.armPivot.rotation.x = -2.35;
+        }
+        if (canWalkHome && ud.shockT > 1.15) {
+          const nx = g.position.x + (ud.shockDirX || 0) * 1.4 * safeDt;
+          const nz = g.position.z + (ud.shockDirZ || 0) * 1.4 * safeDt;
+          if (isSpotClear(nx, nz, g, 0.7, false, false, false)) { g.position.x = nx; g.position.z = nz; }
+        }
+        if (ud.shockBadge) {
+          ud.shockBadge.visible = true;
+          ud.shockBadge.position.y = 2.75 + hop + Math.sin(t * 16) * 0.06;
+          ud.shockBadge.scale.setScalar(1 + Math.sin(t * 18) * 0.08);
+        }
+        if (ud.shockT <= 0) {
+          if (ud.anim && ud.anim.rigRoot) ud.anim.rigRoot.position.y = 0;
+          if (ud.shockBadge) ud.shockBadge.visible = false;
+        }
+      } else if (canWalkHome) {
+        const dx = homeX - g.position.x, dz = homeZ - g.position.z, d = Math.hypot(dx, dz);
+        if (d > 0.15) {
+          const stepLen = Math.min(d, 2.0 * safeDt);
+          const nx = g.position.x + (dx / d) * stepLen, nz = g.position.z + (dz / d) * stepLen;
+          if (isSpotClear(nx, nz, g, 0.65, false, false, false)) { g.position.x = nx; g.position.z = nz; }
+        }
+      }
+    });
+  };
+
+  // 8. 每幀更新 16 位動態散步市民
+  window.updateNpcUltimate = function (dt, t) {
+    const safeDt = Math.min(Math.max(dt || 0.016, 0), 0.05);
+    const hx = hero.position.x, hz = hero.position.z;
+    citizens.forEach((c) => {
+      const p = c.g.position, dxP = hx - p.x, dzP = hz - p.z, distP = Math.hypot(dxP, dzP);
+      c.g.visible = distP < 80;
+      if (!c.g.visible) return;
+      if (c.g.userData && c.g.userData.shockT > 0) return;
+
+      const nearPlayer = distP < 4.6;
+      let moving = false, waving = false;
+
+      if (nearPlayer) {
+        c.g.rotation.y = wrapA(c.g.rotation.y, Math.atan2(dxP, dzP), safeDt * 5.2);
+        waving = true;
+      } else if (c.pauseT > 0) {
+        c.pauseT -= safeDt;
+        const poi = c.lookPoi || (Math.hypot(p.x, p.z + 8) < 16 ? { x: 0, z: -8 } : { x: -10.5, z: -7.8 });
+        c.g.rotation.y = wrapA(c.g.rotation.y, Math.atan2(poi.x - p.x, poi.z - p.z), safeDt * 2.2);
+        if (c.pauseT <= 0) {
+          c.walkT = rndU(5.5, 12.0);
+          c._yaw = c.g.rotation.y + rndU(-1.4, 1.4);
+          c._turnTarget = null;
+        }
+      } else {
+        c.walkT -= safeDt;
+        c._speed = c.speed;
+        if (c._yaw === undefined) c._yaw = c.yaw;
+        moving = stepSmoothWalker(c, safeDt, t, true);
+        if (c.walkT <= 0) {
+          c.pauseT = rndU(2.4, 5.2);
+          c.lookPoi = Math.random() < 0.55 ? { x: 0, z: -8 } : { x: -10.5, z: -7.8 };
+        }
+      }
+      animateActorRig(c.g, safeDt, t, moving, waving, false);
+    });
+  };
+
+  // 9. 16 位市民支援按 E 自由聊天
+  const prevNear = nearest;
+  nearest = function () {
+    const res = prevNear();
+    if (res) return res;
+    const hx = hero.position.x, hz = hero.position.z;
+    let best = null, bestD = 4.5;
+    for (const c of citizens) {
+      const d = Math.hypot(c.g.position.x - hx, c.g.position.z - hz);
+      if (d < bestD) { bestD = d; best = c; }
+    }
+    if (!best) return null;
+    const showChat = () => open(`<h2>${best.name}｜${best.role}</h2><p>「${pickU(best.lines)}」</p>`, [["再聊一句", showChat], ["道別", close, true]]);
+    return [`E：與 ${best.name} 交談`, showChat];
   };
 })();
 
