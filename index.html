@@ -5487,5 +5487,82 @@ refreshQuest(); hud();
 window.openAdventurerLogin();
 requestAnimationFrame(frame);
 </script>
+<script>
+// ===== 裝備館武器管理員開局自動去重與模型整理（不彈出對話視窗） =====
+(() => {
+  "use strict";
+  function isHumanRoot(obj) {
+    if (!obj || !obj.isObject3D) return false;
+    if (typeof hero !== "undefined" && obj === hero) return false;
+    const ud = obj.userData;
+    if (!ud) return false;
+    if (ud.species === "human") return true;
+    return !!(ud.anim && ud.anim.headPivot && ud.anim.bodyPivot);
+  }
+  function hasHumanAncestor(obj) {
+    let p = obj.parent;
+    while (p) { if (isHumanRoot(p)) return true; p = p.parent; }
+    return false;
+  }
+  window.dedupeArmoryManager = function () {
+    if (typeof scene === "undefined" || !scene) return 0;
+    const sx = (typeof SHOP !== "undefined" && SHOP) ? SHOP.x : 20;
+    const sz = (typeof SHOP !== "undefined" && SHOP) ? SHOP.z : -10;
+    const counterX = sx, counterZ = sz - 2.35;
+    scene.updateMatrixWorld(true);
+    const protectedSet = new Set();
+    if (typeof npcs !== "undefined" && Array.isArray(npcs)) npcs.forEach((n) => n && n.g && protectedSet.add(n.g));
+    if (typeof guards !== "undefined" && Array.isArray(guards)) guards.forEach((g) => g && g.g && protectedSet.add(g.g));
+    if (Array.isArray(window.__p3Vendors)) window.__p3Vendors.forEach((v) => v && v.g && protectedSet.add(v.g));
+    if (Array.isArray(window.__cityCitizens)) window.__cityCitizens.forEach((c) => c && c.g && protectedSet.add(c.g));
+    const allHumans = [];
+    const wp = new THREE.Vector3();
+    scene.traverse((obj) => {
+      if (isHumanRoot(obj) && !hasHumanAncestor(obj)) {
+        obj.getWorldPosition(wp);
+        allHumans.push({ obj, x: wp.x, z: wp.z, isProtected: protectedSet.has(obj) });
+      }
+    });
+    let removedCount = 0;
+    const inCounter = allHumans.filter((h) => Math.hypot(h.x - counterX, h.z - counterZ) < 2.4 || (Math.abs(h.x - sx) < 4.3 && h.z > sz - 4.4 && h.z < sz - 0.5));
+    const armoryClones = inCounter.filter((h) => !h.isProtected).map((h) => h.obj);
+    const strayProtected = inCounter.filter((h) => h.isProtected);
+    strayProtected.forEach((h, i) => { h.obj.position.set(sx + 3.4 + i * 1.4, 0, sz + 6.2); h.obj.updateMatrixWorld(true); });
+    let keeper = null;
+    if (armoryClones.length > 0) {
+      keeper = (window.__armoryNpc && window.__armoryNpc.g && armoryClones.includes(window.__armoryNpc.g)) ? window.__armoryNpc.g : armoryClones[armoryClones.length - 1];
+      armoryClones.forEach((m) => {
+        if (m !== keeper) { if (m.parent) m.parent.remove(m); else scene.remove(m); removedCount++; }
+      });
+      keeper.position.set(counterX, 0, counterZ);
+      keeper.rotation.set(0, 0, 0);
+      keeper.scale.set(1, 1, 1);
+      keeper.visible = true;
+      if (keeper.userData) {
+        if (keeper.userData.anim && keeper.userData.anim.rigRoot) { keeper.userData.anim.rigRoot.position.set(0, 0, 0); keeper.userData.anim.rigRoot.rotation.set(0, 0, 0); }
+        if (keeper.userData.ex) keeper.userData.ex.visible = false;
+        if (keeper.userData.qm) keeper.userData.qm.visible = false;
+        if (keeper.userData.shockBadge) keeper.userData.shockBadge.visible = false;
+      }
+      keeper.traverse((child) => { if (child.isMesh) child.visible = true; });
+      keeper.updateMatrixWorld(true);
+      window.__armoryNpc = { g: keeper, x: counterX, z: counterZ };
+    }
+    const unprot = allHumans.filter((h) => !h.isProtected && h.obj.parent && h.obj !== keeper);
+    for (let i = 0; i < unprot.length; i++) {
+      for (let j = i + 1; j < unprot.length; j++) {
+        const A = unprot[i], B = unprot[j];
+        if (!A.obj.parent || !B.obj.parent) continue;
+        if (Math.hypot(A.x - B.x, A.z - B.z) < 0.55) { A.obj.parent.remove(A.obj); removedCount++; break; }
+      }
+    }
+    if (removedCount > 0) console.log("[ArmoryDedupe] 已自動移除 " + removedCount + " 個重複分身模型");
+    return removedCount;
+  };
+  setTimeout(() => { try { window.dedupeArmoryManager(); } catch (_) {} }, 0);
+  setTimeout(() => { try { window.dedupeArmoryManager(); } catch (_) {} }, 300);
+  setTimeout(() => { try { window.dedupeArmoryManager(); } catch (_) {} }, 1200);
+})();
+</script>
 </body>
 </html>
