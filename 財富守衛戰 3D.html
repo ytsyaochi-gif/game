@@ -1,0 +1,2098 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>財富守衛戰 3D：4大章節終極冒險版</title>
+  <meta name="claude:search" content="3D 金融教育闖關遊戲。玩家跳躍、頂問號磚塊、踩扁怪物並收集金幣，抵達終點後回答理財與防詐測驗。2.5D 橫向卷軸平台遊戲，類似瑪利歐。">
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    :root { color-scheme: dark; }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: "Inter", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+      background: #090d16;
+      color: #f8fafc;
+    }
+
+    #bg3d {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+    }
+    #bg3d canvas {
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
+      touch-action: none;
+    }
+
+    /* 撞擊紅光閃爍濾鏡 */
+    #damageFlash {
+      position: fixed;
+      inset: 0;
+      background: radial-gradient(circle, rgba(244, 63, 94, 0.08) 0%, rgba(225, 29, 72, 0.58) 100%);
+      opacity: 0;
+      pointer-events: none;
+      z-index: 15;
+      transition: opacity 0.08s ease;
+    }
+
+    .glass {
+      background: rgba(15, 23, 42, 0.82);
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+      backdrop-filter: blur(12px);
+    }
+
+    .game-btn {
+      transition: transform 0.12s ease, filter 0.15s ease;
+    }
+    .game-btn:hover:not(:disabled) {
+      filter: brightness(1.1);
+      transform: translateY(-1px);
+    }
+    .game-btn:active:not(:disabled) {
+      transform: scale(0.96);
+    }
+
+    @keyframes popIn {
+      from { opacity: 0; transform: scale(0.94) translateY(12px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .pop-in {
+      animation: popIn 0.24s ease-out forwards;
+    }
+
+    .custom-scroll::-webkit-scrollbar { width: 6px; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: rgba(148,163,184,0.4); border-radius: 999px; }
+
+    /* 彈窗永遠在最上層且可點擊 */
+    #modalOverlay { z-index: 50; pointer-events: auto; }
+    #modalBox, #modalBox button { position: relative; pointer-events: auto; }
+    #modalBox button { touch-action: manipulation; }
+    #screenTitle, #screenHub, #screenHUD { padding-top: max(12px, env(safe-area-inset-top)); padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+
+    #progFill { height: 100%; width: 0%; border-radius: 999px; background: linear-gradient(90deg, #34d399, #facc15, #fb923c); box-shadow: 0 0 14px rgba(250,204,21,.7); }
+    #progRunner { position: absolute; top: 50%; left: 0%; transform: translate(-50%, -55%) scaleX(-1); font-size: 18px; }
+    #screenTitle, #screenHub, #screenHUD { padding-top: calc(env(safe-area-inset-top, 0px) + 56px); }
+    .kcard h4 { font-weight: 900; margin-bottom: 4px; }
+    .kcard ul { list-style: disc; padding-left: 1.2rem; }
+  </style>
+</head>
+<body>
+  <!-- 全螢幕 3D 畫布 -->
+  <div id="bg3d"></div>
+  <!-- 受傷紅光閃爍層 -->
+  <div id="damageFlash"></div>
+
+  <!-- 輕量提示 Toast（絕不使用 alert） -->
+  <div id="toast" class="fixed top-5 left-1/2 -translate-x-1/2 z-[100] pointer-events-none opacity-0 transition-opacity duration-200 bg-rose-600/95 border border-rose-300/60 text-white px-5 py-2.5 rounded-full text-sm font-extrabold shadow-2xl">
+    請先完成前一關卡！
+  </div>
+
+  <div id="audioBar" class="fixed right-3 z-40 flex gap-2" style="top: calc(env(safe-area-inset-top, 0px) + 8px)">
+    <button id="btnToggleMusicHub" type="button" class="game-btn bg-slate-900/90 border border-slate-600 text-white rounded-xl px-3 py-1.5 text-xs sm:text-sm font-bold">🎼 音樂開</button>
+    <button id="btnToggleSoundHub" type="button" class="game-btn bg-slate-900/90 border border-slate-600 text-white rounded-xl px-3 py-1.5 text-xs sm:text-sm font-bold">🔊 音效開</button>
+  </div>
+
+  <!-- ==================== 1. 遊戲標題首頁 ==================== -->
+  <div id="screenTitle" class="fixed inset-0 z-20 flex flex-col items-center justify-center p-4 overflow-y-auto">
+    <div class="glass rounded-3xl p-6 sm:p-9 w-full max-w-2xl text-center">
+      <h1 class="text-3xl sm:text-5xl font-black mb-3">財富守衛戰 3D</h1>
+      <p class="text-sm sm:text-base text-slate-300 mb-6">跳上磚塊、踩扁金融怪物、頂出知識卷軸，抵達城堡解鎖下一關。<br>A／D 移動，W／空白鍵跳躍（可二段跳）。</p>
+      <div class="flex flex-wrap justify-center gap-3">
+        <button id="btnStart" type="button" class="game-btn bg-emerald-400 text-slate-950 font-black text-sm sm:text-base px-7 py-3.5 rounded-2xl">▶ 開始冒險</button>
+        <button id="btnCodexTitle" type="button" class="game-btn bg-indigo-900/90 border border-indigo-400/50 font-bold text-sm sm:text-base px-6 py-3.5 rounded-2xl">📖 理財知識圖鑑</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 2. 4 大章節選擇大廳 ==================== -->
+  <div id="screenHub" class="fixed inset-0 z-20 hidden flex-col p-4 sm:p-6 overflow-y-auto custom-scroll">
+    <div class="w-full max-w-5xl mx-auto flex flex-col gap-4 my-auto">
+      <header class="glass rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-xl sm:text-2xl font-black flex items-center gap-2">
+            <span>🗺️</span> 章節選擇大廳
+          </h2>
+          <p class="text-xs sm:text-sm text-slate-300">
+            依序完成「劇情對話 → 平台跳躍闖關 → 答對測驗」即可解鎖下一關！
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="bg-slate-950/80 border border-slate-700 rounded-full px-3.5 py-1.5 text-sm font-bold">
+            💰 <span id="hubCoins">0</span>
+          </div>
+          <div class="bg-slate-950/80 border border-slate-700 rounded-full px-3.5 py-1.5 text-sm font-bold">
+            💎 <span id="hubCrystals">0</span> / 20
+          </div>
+          <button id="btnShop" type="button" class="game-btn bg-amber-600 text-white rounded-xl px-3.5 py-1.5 text-xs sm:text-sm font-bold">🏪 商店／金庫</button>
+          <button id="btnCodexHub" type="button" class="game-btn bg-indigo-900/90 border border-indigo-400/50 text-white rounded-xl px-3.5 py-1.5 text-xs sm:text-sm font-bold">📖 知識圖鑑</button>
+          <button id="btnBackTitle" type="button" class="game-btn bg-slate-700/90 text-white rounded-xl px-3.5 py-1.5 text-xs sm:text-sm font-bold">
+            返回首頁
+          </button>
+          <button id="btnResetProgress" type="button" class="game-btn bg-rose-600/90 text-white rounded-xl px-3.5 py-1.5 text-xs sm:text-sm font-bold">
+            重置進度
+          </button>
+        </div>
+      </header>
+
+      <!-- 4 大章節卡片網格 -->
+      <div id="chaptersGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+    </div>
+  </div>
+
+  <!-- ==================== 3. 3D 闖關中 HUD ==================== -->
+  <div id="screenHUD" class="fixed inset-0 z-10 hidden flex-col justify-between p-3 sm:p-5 pointer-events-none">
+    <div class="w-full flex flex-col gap-2">
+    <div class="glass rounded-2xl w-full max-w-2xl mx-auto px-4 py-2">
+      <div class="flex justify-between text-xs sm:text-sm font-extrabold mb-1"><span>本關闖關進度</span><span id="progText" class="text-amber-300">0%</span></div>
+      <div class="flex items-center gap-2">
+        <div id="progBar" role="progressbar" aria-label="本關闖關進度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" class="relative flex-1 h-4 rounded-full bg-slate-950 border border-slate-600">
+          <div id="progFill"></div><span id="progRunner">🏃</span>
+        </div>
+        <span class="text-2xl" title="終點城堡">🏰</span>
+      </div>
+    </div>
+    <div class="w-full max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2">
+      <div class="glass rounded-2xl px-4 py-2 flex items-center gap-3 pointer-events-auto">
+        <button id="btnBackHub" type="button" class="game-btn bg-slate-800/90 hover:bg-slate-700 border border-slate-600 rounded-xl px-2.5 py-1 text-xs font-bold">
+          ← 大廳
+        </button>
+        <div>
+          <div id="hudStageName" class="text-xs sm:text-sm font-extrabold text-sky-200">第 1 關：想要與需要</div>
+          <div id="hudThemeName" class="text-[11px] text-slate-300">繁華消費都市</div>
+        </div>
+      </div>
+
+      <div class="glass rounded-2xl px-4 py-2 flex items-center gap-3 sm:gap-4 text-xs sm:text-sm font-extrabold">
+        <span id="hudHearts">❤️❤️❤️</span>
+        <span>⏱️ <strong id="hudTime" class="text-yellow-300">18</strong>s</span>
+        <span title="本關金幣 / 過關目標">🎯 <strong id="hudGoal" class="text-emerald-300">0/0</strong></span>
+        <span>💰 <strong id="hudCoins" class="text-amber-300">0</strong></span>
+      </div>
+    </div>
+
+    </div>
+
+    <div id="hudBossBanner" class="hidden self-center bg-purple-900/90 border border-purple-400 text-purple-100 px-5 py-1.5 rounded-full text-xs sm:text-sm font-black shadow-xl">
+      👑 章節大魔王戰！
+    </div>
+
+    <!-- 手機觸控左右閃避鍵 -->
+    <div class="w-full max-w-md mx-auto flex gap-3 pointer-events-auto select-none">
+      <button id="touchLeft" type="button" class="game-btn flex-1 glass active:bg-sky-500/40 rounded-2xl py-3 text-sm font-extrabold">
+        ◀ 左
+      </button>
+      <button id="touchRight" type="button" class="game-btn flex-1 glass active:bg-sky-500/40 rounded-2xl py-3 text-sm font-extrabold">
+        右 ▶
+      </button>
+      <button id="touchJump" type="button" class="game-btn flex-1 bg-amber-400 text-slate-950 rounded-2xl py-3 text-sm font-black">⤒ 跳躍</button>
+    </div>
+  </div>
+
+  <!-- ==================== 4. 劇情 / 知識 / 測驗 / 確認彈窗 ==================== -->
+  <div id="modalOverlay" class="fixed inset-0 z-50 pointer-events-auto hidden justify-center items-center p-4 bg-slate-950/78 backdrop-blur-sm">
+    <div id="modalBox" class="pop-in relative z-[60] pointer-events-auto w-full max-w-xl bg-slate-900 border border-slate-600/80 rounded-3xl p-5 sm:p-6 shadow-2xl max-h-[90vh] overflow-y-auto custom-scroll"></div>
+  </div>
+
+  <script>
+    // =========================================================
+    // 3. 音效與多音軌 Lo-Fi 配樂引擎
+    // =========================================================
+    let sfxEnabled = true;
+    let musicEnabled = true;
+    let audioCtx = null;
+    let bgmTimer = null;
+    let bgmStep = 0;
+    let bgmNextTime = 0;
+    let musicBus = null;
+    const MUSIC_VOLUME = 0.25;
+
+    function ensureAudioCtx() {
+      if (!sfxEnabled && !musicEnabled) return null;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+        return audioCtx;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function playSoftTone({ freq = 440, endFreq = null, duration = 0.16, type = "sine", gainVal = 0.12, attack = 0.012, cutoff = 2600, delay = 0 }) {
+      if (!sfxEnabled) return;
+      const ctx = ensureAudioCtx();
+      if (!ctx) return;
+      const t0 = ctx.currentTime + delay;
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t0);
+      if (endFreq) osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), t0 + duration);
+
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(cutoff, t0);
+      filter.Q.value = 1.2;
+
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.linearRampToValueAtTime(gainVal, t0 + attack);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
+
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+
+      osc.start(t0);
+      osc.stop(t0 + duration + 0.02);
+    }
+
+    function playNoiseThud(duration = 0.24, cutoff = 420, gainVal = 0.22) {
+      if (!sfxEnabled) return;
+      const ctx = ensureAudioCtx();
+      if (!ctx) return;
+      const bufferSize = Math.floor(ctx.sampleRate * duration);
+      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.35));
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.setValueAtTime(cutoff, ctx.currentTime);
+      filter.frequency.exponentialRampToValueAtTime(90, ctx.currentTime + duration);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(gainVal, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start();
+    }
+
+    const SFX = {
+      click() {
+        playSoftTone({ freq: 520, endFreq: 760, duration: 0.07, type: "sine", gainVal: 0.09, attack: 0.006, cutoff: 1900 });
+      },
+      coin() {
+        playSoftTone({ freq: 987.77, duration: 0.14, type: "sine", gainVal: 0.12, attack: 0.008, cutoff: 3400, delay: 0 });
+        playSoftTone({ freq: 1318.51, duration: 0.24, type: "triangle", gainVal: 0.1, attack: 0.01, cutoff: 3600, delay: 0.065 });
+      },
+      diamond() {
+        const notes = [523.25, 659.25, 783.99, 987.77, 1046.5];
+        notes.forEach((n, idx) => {
+          playSoftTone({ freq: n, duration: 0.22, type: "sine", gainVal: 0.1, attack: 0.01, cutoff: 3800, delay: idx * 0.055 });
+          playSoftTone({ freq: n * 1.5, duration: 0.16, type: "triangle", gainVal: 0.04, attack: 0.015, cutoff: 3200, delay: idx * 0.055 });
+        });
+      },
+      hit() {
+        playNoiseThud(0.28, 380, 0.28);
+        playSoftTone({ freq: 145, endFreq: 52, duration: 0.26, type: "triangle", gainVal: 0.22, attack: 0.005, cutoff: 340 });
+      },
+      error() {
+        playSoftTone({ freq: 270, endFreq: 210, duration: 0.16, type: "triangle", gainVal: 0.09, attack: 0.01, cutoff: 950 });
+      },
+      victory() {
+        const seq = [
+          { f: 523.25, d: 0.14, t: 0 },
+          { f: 659.25, d: 0.14, t: 0.12 },
+          { f: 783.99, d: 0.18, t: 0.24 },
+          { f: 1046.5, d: 0.42, t: 0.38 }
+        ];
+        seq.forEach((s) => {
+          playSoftTone({ freq: s.f, duration: s.d, type: "triangle", gainVal: 0.12, attack: 0.015, cutoff: 2800, delay: s.t });
+          playSoftTone({ freq: s.f * 0.5, duration: s.d * 1.1, type: "sine", gainVal: 0.065, attack: 0.02, cutoff: 1400, delay: s.t });
+        });
+      }
+    };
+
+    // ---------- 背景音樂：電鋼琴和弦 + 三角波 Bass + 輕鼓組 ----------
+    // 8 小節循環，每小節 8 個八分音符
+    const SONG = [
+      { chord: [261.63, 329.63, 392.00, 493.88], bass: [65.41, 98.00] },   // Cmaj7
+      { chord: [261.63, 329.63, 392.00, 440.00], bass: [55.00, 82.41] },   // Am7
+      { chord: [261.63, 329.63, 349.23, 440.00], bass: [87.31, 130.81] },  // Fmaj7
+      { chord: [246.94, 293.66, 349.23, 392.00], bass: [98.00, 73.42] },   // G7
+      { chord: [246.94, 293.66, 329.63, 392.00], bass: [82.41, 123.47] },  // Em7
+      { chord: [261.63, 329.63, 392.00, 440.00], bass: [110.00, 82.41] },  // Am7
+      { chord: [261.63, 293.66, 349.23, 440.00], bass: [73.42, 110.00] },  // Dm7
+      { chord: [246.94, 293.66, 349.23, 440.00], bass: [98.00, 123.47] }   // G9
+    ];
+    const BEAT = 60 / 82;
+
+    // 單一音符：振盪器 -> 低通濾波 -> 音量包絡 -> 音樂總線
+    function musicNote(freq, t, dur, type, vol, cutoff, attack, detune = 0) {
+      const osc = audioCtx.createOscillator();
+      const lp = audioCtx.createBiquadFilter();
+      const g = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.value = freq;
+      osc.detune.value = detune;
+      lp.type = "lowpass";
+      lp.frequency.value = cutoff;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(vol, t + attack);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      osc.connect(lp); lp.connect(g); g.connect(musicBus);
+      osc.start(t);
+      osc.stop(t + dur + 0.05);
+    }
+
+    function electricPiano(chord, t, dur, vol) {
+      chord.forEach((f, i) => {
+        const at = t + i * 0.018; // 輕微琶音
+        musicNote(f, at, dur, "sine", vol, 1500, 0.02, -4);
+        musicNote(f, at, dur, "triangle", vol * 0.35, 900, 0.03, 5);
+        musicNote(f * 2, at, dur * 0.45, "sine", vol * 0.18, 1800, 0.01);
+      });
+    }
+
+    function kick(t) {
+      const osc = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      osc.frequency.setValueAtTime(120, t);
+      osc.frequency.exponentialRampToValueAtTime(45, t + 0.12);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.55, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+      osc.connect(g); g.connect(musicBus);
+      osc.start(t);
+      osc.stop(t + 0.25);
+    }
+
+    function noiseHit(t, dur, type, freq, vol) {
+      const len = Math.floor(audioCtx.sampleRate * dur);
+      const buf = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.25));
+      const src = audioCtx.createBufferSource();
+      const filter = audioCtx.createBiquadFilter();
+      const g = audioCtx.createGain();
+      src.buffer = buf;
+      filter.type = type;
+      filter.frequency.value = freq;
+      g.gain.value = vol;
+      src.connect(filter); filter.connect(g); g.connect(musicBus);
+      src.start(t);
+    }
+
+    function scheduleStep(step, t) {
+      const bar = SONG[Math.floor(step / 8) % SONG.length];
+      const s = step % 8;
+      if (s === 0) electricPiano(bar.chord, t, BEAT * 2.6, 0.11);
+      if (s === 5) electricPiano(bar.chord, t, BEAT * 1.4, 0.07);
+      if (s === 0 || s === 3) musicNote(bar.bass[0], t, BEAT * 1.1, "triangle", 0.34, 500, 0.02);
+      if (s === 6) musicNote(bar.bass[1], t, BEAT * 0.8, "triangle", 0.26, 500, 0.02);
+      if (s === 0 || s === 5) kick(t);
+      if (s === 2 || s === 6) noiseHit(t, 0.14, "bandpass", 1800, 0.14);
+      noiseHit(t, 0.05, "highpass", 7000, s % 2 ? 0.06 : 0.03);
+    }
+
+    function stopSynthBGM() {
+      if (bgmTimer) {
+        clearInterval(bgmTimer);
+        bgmTimer = null;
+      }
+      if (musicBus) {
+        const old = musicBus;
+        musicBus = null;
+        old.gain.setTargetAtTime(0, audioCtx.currentTime, 0.05);
+        setTimeout(() => old.disconnect(), 400);
+      }
+    }
+
+    function startBGM() {
+      if (!musicEnabled) return;
+      if (bgmTimer || !ensureAudioCtx()) return;
+      musicBus = audioCtx.createGain();
+      musicBus.gain.value = MUSIC_VOLUME;
+      musicBus.connect(audioCtx.destination);
+      bgmStep = 0;
+      bgmNextTime = audioCtx.currentTime + 0.1;
+      // 提前排程，避免 3D 畫面忙碌時節拍不穩
+      bgmTimer = setInterval(() => {
+        if (audioCtx.state !== "running") return;
+        if (bgmNextTime < audioCtx.currentTime) bgmNextTime = audioCtx.currentTime + 0.05;
+        while (bgmNextTime < audioCtx.currentTime + 0.25) {
+          scheduleStep(bgmStep, bgmNextTime);
+          bgmNextTime += bgmStep % 2 === 0 ? BEAT * 0.55 : BEAT * 0.45; // 輕搖擺
+          bgmStep = (bgmStep + 1) % (SONG.length * 8);
+        }
+      }, 60);
+    }
+
+    function syncAudioButtons() {
+      const sLabel = sfxEnabled ? "🔊 音效開" : "🔇 音效關";
+      const mLabel = musicEnabled ? "🎼 音樂開" : "🔕 音樂關";
+      ["btnToggleSoundHub"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = sLabel;
+      });
+      ["btnToggleMusicHub"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = mLabel;
+      });
+    }
+
+    function setSfxEnabled(enabled) {
+      sfxEnabled = enabled;
+      syncAudioButtons();
+      if (sfxEnabled) {
+        ensureAudioCtx();
+        SFX.click();
+      }
+    }
+
+    function setMusicEnabled(enabled) {
+      musicEnabled = enabled;
+      syncAudioButtons();
+      if (!musicEnabled) {
+        stopSynthBGM();
+      } else {
+        startBGM();
+      }
+    }
+
+    // 任何音效錯誤都不可以中斷過關判斷
+    Object.keys(SFX).forEach((name) => {
+      const play = SFX[name];
+      SFX[name] = () => { try { play(); } catch (e) { console.warn("音效播放失敗", e); } };
+    });
+
+    SFX.jump = () => playSoftTone({ freq: 280, endFreq: 620, duration: 0.16, type: "triangle", gainVal: 0.11 });
+    SFX.bump = () => { playSoftTone({ freq: 1046, duration: 0.18, type: "sine", gainVal: 0.13 }); playSoftTone({ freq: 1568, duration: 0.3, type: "sine", gainVal: 0.1, delay: 0.07 }); };
+    SFX.stomp = () => { playSoftTone({ freq: 320, endFreq: 70, duration: 0.18, type: "triangle", gainVal: 0.2 }); playSoftTone({ freq: 660, duration: 0.09, type: "sine", gainVal: 0.08, delay: 0.1 }); };
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.style.opacity = "1";
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { t.style.opacity = "0"; }, 2200);
+    }
+
+    // =========================================================
+    // 4. 嚴格防跳關存檔系統
+    // =========================================================
+    const STORAGE_KEY = "finance_quest_3d_4ch_v1";
+    const defaultSave = { unlocked: 1, cleared: [], coins: 0, shield: 0, vault: 0 };
+    function loadSave() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_KEY));
+        return {
+          unlocked: Math.max(1, Math.min(20, Number(raw?.unlocked) || 1)),
+          cleared: Array.isArray(raw?.cleared) ? raw.cleared : [],
+          coins: Number(raw?.coins) || 0,
+          shield: Math.min(3, Number(raw?.shield) || 0),
+          vault: Number(raw?.vault) || 0
+        };
+      } catch (e) {
+        return { ...defaultSave, cleared: [] };
+      }
+    }
+    let save = loadSave();
+    function persistSave() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(save)); } catch (e) {}
+    }
+
+    // =========================================================
+    // 5. Three.js 3D 引擎與「4 種超級豐富場景生成器」
+    // =========================================================
+    const bg3d = document.getElementById("bg3d");
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 600);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.shadowMap.enabled = true;
+    bg3d.appendChild(renderer.domElement);
+
+    function handleResize() {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+    window.addEventListener("resize", handleResize);
+
+    // 光源群
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 0.9);
+    scene.add(hemiLight);
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.0);
+    dirLight.position.set(12, 22, 14);
+    dirLight.castShadow = true;
+    scene.add(dirLight);
+    const accentLight = new THREE.PointLight(0x38bdf8, 1.4, 50);
+    accentLight.position.set(0, 7, -10);
+    scene.add(accentLight);
+
+    // =========================================================
+    // 四層高密度場景引擎（InstancedMesh + 區塊循環 + 物件池）
+    // =========================================================
+    const envGroup = new THREE.Group();
+    scene.add(envGroup);
+    let activeTheme = "city";
+    const TRACK_HALF_WIDTH = 4.4;
+    const CHUNK = 32, CHUNKS = 5;
+    const worlds = {};          // 每個主題只建立一次，之後重複使用
+    let world = null;
+
+    const THEMES = {
+      city:   { top: 0x0b1f5c, low: 0x7fb4ff, ground: 0x111a2e, road: 0x243044, glow: 0x38bdf8, lane: 0xfacc15, walls: [0x33486e, 0x475a85, 0x2b3a5c, 0x5b6b95], neon: [0xf43f5e, 0x38bdf8, 0xfacc15, 0x4ade80], far: 0x24386b, dust: 0x9fe8ff, signs: ["先存後花", "理財新生活", "記帳好習慣"] },
+      cyber:  { top: 0x070214, low: 0x6d1f8f, ground: 0x0d0620, road: 0x1a1030, glow: 0xe879f9, lane: 0x22d3ee, walls: [0x241447, 0x321a5e, 0x19102f, 0x3b1d55], neon: [0xff2bd6, 0x22d3ee, 0xa3ff12, 0xff7a00], far: 0x2a0f4d, dust: 0xff8df0, signs: ["165 反詐騙", "驗證碼不給人", "高獲利要小心"] },
+      forest: { top: 0x062a2e, low: 0x6fd6a8, ground: 0x103d2a, road: 0x4a3f30, glow: 0x6ee7b7, lane: 0xfde68a, walls: [0x5f6f62, 0x77806c, 0x4f5d52], neon: [0x22d3ee, 0xa78bfa, 0xf472b6, 0xfde047], far: 0x1d5c48, dust: 0xffe066, signs: [] },
+      sky:    { top: 0x3b82f6, low: 0xf3b98f, ground: 0xfff1e0, road: 0xa89f91, glow: 0xfbbf24, lane: 0xf59e0b, walls: [0xe8e2d6, 0xd9c7a3, 0xe6c99a], neon: [0xfbbf24, 0xf9a8d4, 0x7dd3fc, 0xfff3b0], far: 0xc9a9d8, dust: 0xffc2dd, signs: [] }
+    };
+
+    const GEO = {
+      box: new THREE.BoxGeometry(1, 1, 1),
+      cyl: new THREE.CylinderGeometry(0.5, 0.5, 1, 8),
+      cone: new THREE.ConeGeometry(0.5, 1, 8),
+      ball: new THREE.IcosahedronGeometry(0.5, 1),
+      gem: new THREE.OctahedronGeometry(0.5, 0),
+      ring: new THREE.TorusGeometry(0.5, 0.06, 6, 18)
+    };
+    const rnd = (a, b) => a + Math.random() * (b - a);
+    const pick = (list) => list[Math.floor(Math.random() * list.length)];
+    const dummy = new THREE.Object3D();
+    const tint = new THREE.Color();
+
+    function canvasTex(w, h, draw) {
+      const c = document.createElement("canvas");
+      c.width = w; c.height = h;
+      draw(c.getContext("2d"));
+      return new THREE.CanvasTexture(c);
+    }
+    const glowTex = canvasTex(64, 64, (g) => {
+      const r = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      r.addColorStop(0, "rgba(255,255,255,1)");
+      r.addColorStop(0.3, "rgba(255,255,255,0.55)");
+      r.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+    });
+
+    // 收集零件，最後每種幾何只用一個 InstancedMesh 繪製
+    function createBatch() {
+      const buckets = {}, halos = [], halosColor = [];
+      return {
+        add(geo, x, y, z, sx, sy, sz, color, glow = false, rx = 0, ry = 0, rz = 0) {
+          const key = geo + (glow ? "*" : "");
+          (buckets[key] || (buckets[key] = [])).push([x, y, z, sx, sy, sz, color, rx, ry, rz]);
+        },
+        halo(x, y, z, color) {
+          halos.push(x, y, z);
+          tint.set(color); halosColor.push(tint.r, tint.g, tint.b);
+        },
+        build(group) {
+          Object.keys(buckets).forEach((key) => {
+            const list = buckets[key], glow = key.endsWith("*");
+            const mat = glow ? new THREE.MeshBasicMaterial() : new THREE.MeshLambertMaterial();
+            const mesh = new THREE.InstancedMesh(GEO[key.replace("*", "")], mat, list.length);
+            list.forEach((p, i) => {
+              dummy.position.set(p[0], p[1], p[2]);
+              dummy.scale.set(p[3], p[4], p[5]);
+              dummy.rotation.set(p[7], p[8], p[9]);
+              dummy.updateMatrix();
+              mesh.setMatrixAt(i, dummy.matrix);
+              mesh.setColorAt(i, tint.set(p[6]));
+            });
+            mesh.frustumCulled = false;
+            group.add(mesh);
+          });
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute("position", new THREE.Float32BufferAttribute(halos, 3));
+          geo.setAttribute("color", new THREE.Float32BufferAttribute(halosColor, 3));
+          const pts = new THREE.Points(geo, new THREE.PointsMaterial({ map: glowTex, size: 2.6, vertexColors: true, transparent: true, opacity: 0.75, depthWrite: false, blending: THREE.AdditiveBlending }));
+          pts.frustumCulled = false;
+          group.add(pts);
+        }
+      };
+    }
+
+    // ---------- 第一層：跑道與路邊細節 ----------
+    function buildTrack(b, t, theme) {
+      const mid = -CHUNK / 2;
+      [-1].forEach((s) => {
+        b.add("box", s * 5.05, 0.12, mid, 0.45, 0.3, CHUNK, 0x9aa7ba);
+        b.add("box", s * 5.55, 0.28, mid, 0.55, 0.62, CHUNK, t.walls[0]);
+        b.add("box", s * 4.75, 0.06, mid, 0.09, 0.06, CHUNK, t.glow, true);
+        b.add("box", s * 5.6, 0.62, mid, 0.1, 0.06, CHUNK, t.glow, true);
+        b.add("box", s * 2.2, 0.012, mid, 0.05, 0.01, CHUNK, t.glow, true);
+      });
+      for (let z = -1; z > -CHUNK; z -= 2) {
+        b.add("box", 0, 0.014, z, 9.2, 0.012, 0.05, 0x0b1220);              // 金屬接縫
+        b.add("box", 0, 0.035, z - 0.6, 0.16, 0.02, 1.0, t.lane, true);     // 中央導引線
+        [-1].forEach((s) => {
+          for (let k = -1; k <= 1; k += 2) b.add("cyl", s * 4.35 + k * 0.12, 0.03, z, 0.08, 0.04, 0.08, 0xd1d5db);
+          b.add("box", s * 5.05, 0.29, z, 0.47, 0.05, 0.8, (z % 4 === -1) ? 0xfacc15 : 0x1f2937);
+          b.add("box", s * 3.4, 0.02, z, 0.7, 0.008, 0.09, t.glow, true, 0, s * 0.6);
+          decorate(b, t, theme, s, z);
+        });
+      }
+      for (let x = -4; x <= 4; x += 0.8) b.add("box", x, 0.03, -CHUNK + 4, 0.4, 0.04, 0.55, 0xfacc15); // 減速帶
+    }
+
+    function decorate(b, t, theme, s, z) {
+      const x = s * 6.5, urban = theme === "city" || theme === "cyber";
+      const slot = Math.floor(-z / 2) % 8;
+      for (let i = 0; i < 4; i++) b.add("gem", s * rnd(5.9, 8), 0.12, z + rnd(-1, 1), rnd(.15, .4), rnd(.12, .3), rnd(.15, .4), pick([0x64748b, 0x94a3b8, t.walls[1]]));
+      if (slot % 4 === 0) {                       // 路燈
+        b.add("cyl", x, 2.2, z, 0.16, 4.4, 0.16, 0x8b98ad);
+        b.add("box", x - s * 0.45, 4.35, z, 1.0, 0.12, 0.16, 0x8b98ad);
+        b.add("ball", x - s * 0.9, 4.2, z, 0.42, 0.42, 0.42, t.lane, true);
+        b.halo(x - s * 0.9, 4.2, z, t.lane);
+        b.add("cyl", x - s * 2.4, 0.016, z, 1.6, 0.004, 2.4, theme === "sky" ? 0xfde68a : t.walls[1]); // 地面光斑
+      } else if (slot === 1 || slot === 5) {      // 灌木與花圃
+        b.add("box", x, 0.2, z, 0.9, 0.4, 1.6, 0x7c5a3a);
+        for (let k = -2; k <= 2; k++) {
+          b.add("ball", x + rnd(-.2, .2), 0.55, z + k * 0.3, 0.55, 0.5, 0.55, pick([0x22c55e, 0x16a34a, 0x4ade80]));
+          b.add("ball", x + rnd(-.35, .35), 0.82, z + k * 0.3, 0.16, 0.16, 0.16, pick(t.neon), true);
+        }
+      } else if (slot === 2) {
+        if (urban) {                              // 交通錐 + 消防栓
+          b.add("box", x - s * .4, 0.05, z, 0.55, 0.1, 0.55, 0x1f2937);
+          b.add("cone", x - s * .4, 0.5, z, 0.45, 0.85, 0.45, 0xf97316);
+          b.add("cyl", x - s * .4, 0.52, z, 0.29, 0.14, 0.29, 0xffffff, true);
+          b.add("cyl", x + s * .5, 0.4, z, 0.35, 0.8, 0.35, 0xdc2626);
+          b.add("ball", x + s * .5, 0.82, z, 0.4, 0.3, 0.4, 0xef4444);
+          b.add("cyl", x + s * .5, 0.5, z, 0.16, 0.55, 0.16, 0xfacc15, false, 0, 0, Math.PI / 2);
+        } else crystals(b, t, x, z);
+      } else if (slot === 3) {                    // 長椅
+        b.add("box", x, 0.45, z, 0.7, 0.12, 1.7, 0xb7793e);
+        b.add("box", x + s * 0.32, 0.85, z, 0.1, 0.55, 1.7, 0xc88a4a);
+        [-.7, .7].forEach((o) => b.add("box", x, 0.2, z + o, 0.6, 0.4, 0.1, 0x334155));
+      } else if (slot === 6) {
+        if (urban) {                              // 自動販賣機
+          const c = pick(t.neon);
+          b.add("box", x + s * .3, 1.05, z, 0.9, 2.1, 1.2, c);
+          b.add("box", x - s * .17, 1.3, z, 0.04, 1.2, 0.95, 0xe0f2fe, true);
+          for (let r = 0; r < 3; r++) for (let k = -1; k <= 1; k++) b.add("cyl", x - s * .21, 0.95 + r * .36, z + k * .28, 0.14, 0.24, 0.14, pick(t.neon), true);
+          b.halo(x - s * .4, 1.3, z, c);
+        } else mushroom(b, t, x + s * .3, z, rnd(.8, 1.4));
+      } else {                                    // 全息路標 / 水晶
+        if (urban) {
+          const c = pick(t.neon);
+          b.add("cyl", x, 0.1, z, 0.7, 0.2, 0.7, 0x334155);
+          b.add("ring", x, 1.55, z, 1.2, 1.2, 1.2, c, true);
+          b.add("gem", x, 1.55, z, 0.5, 0.75, 0.2, c, true);
+          b.halo(x, 1.55, z, c);
+        } else crystals(b, t, x, z);
+      }
+    }
+
+    function crystals(b, t, x, z) {
+      const c = pick(t.neon);
+      for (let i = 0; i < 6; i++) b.add("gem", x + rnd(-.5, .5), rnd(.25, .6), z + rnd(-.6, .6), 0.28, rnd(.7, 1.6), 0.28, c, true, rnd(-.4, .4), 0, rnd(-.4, .4));
+      b.halo(x, 0.7, z, c);
+    }
+    function mushroom(b, t, x, z, k) {
+      const c = pick(t.neon);
+      b.add("cyl", x, 0.6 * k, z, 0.3 * k, 1.2 * k, 0.3 * k, 0xf5e6c8);
+      b.add("ball", x, 1.25 * k, z, 1.5 * k, 0.7 * k, 1.5 * k, c, true);
+      for (let i = 0; i < 5; i++) b.add("ball", x + rnd(-.5, .5) * k, 1.55 * k, z + rnd(-.5, .5) * k, 0.16, 0.1, 0.16, 0xffffff, true);
+      b.halo(x, 1.3 * k, z, c);
+    }
+    function tree(b, x, z, h, leaf, y = 0) {
+      b.add("cyl", x, y + h * 0.35, z, h * 0.11, h * 0.7, h * 0.11, 0x7a5232);
+      const round = Math.random() > 0.5;
+      for (let i = 0; i < 3; i++) {
+        const w = h * (0.55 - i * 0.12);
+        b.add(round ? "ball" : "cone", x + (round ? rnd(-.4, .4) : 0), y + h * (0.62 + i * 0.2), z, w, h * 0.34, w, leaf[i % leaf.length]);
+      }
+    }
+
+    // ---------- 第二層：左右各三排複合建築 / 生態群 ----------
+    function building(b, t, s, x, z, h, w) {
+      const wall = pick(t.walls), neon = pick(t.neon), front = z + w / 2 + 0.03, inner = x - s * (w / 2 + 0.03);
+      b.add("box", x, h / 2, z, w, h, w, wall);
+      b.add("box", x, h + 0.2, z, w * 1.08, 0.4, w * 1.08, 0x64748b);
+      for (let y = 1.2; y < h - 0.8; y += 1.5) {
+        for (let k = -1; k <= 1; k++) {
+          b.add("box", x + k * w * 0.29, y, front, w * 0.18, 0.75, 0.05, Math.random() > .3 ? 0xffe9a3 : 0x0f172a, true);
+          b.add("box", inner, y, z + k * w * 0.29, 0.05, 0.75, w * 0.18, Math.random() > .3 ? 0xa5e8ff : 0x0f172a, true);
+        }
+      }
+      for (let y = 3; y < h - 2; y += 4.5) {      // 陽台與冷氣室外機
+        b.add("box", inner - s * 0.35, y - 0.55, z, 0.75, 0.14, w * 0.7, 0xcbd5e1);
+        b.add("box", inner - s * 0.7, y - 0.2, z, 0.06, 0.5, w * 0.7, 0x94a3b8);
+        b.add("box", x + w * 0.38, y + 0.7, front + 0.2, 0.55, 0.4, 0.35, 0xe2e8f0);
+        b.add("cyl", x + w * 0.38, y + 0.7, front + 0.39, 0.3, 0.03, 0.3, 0x334155, false, Math.PI / 2);
+      }
+      b.add("cyl", x - w * 0.2, h + 1.3, z, w * 0.4, 1.4, w * 0.4, 0xa8a29e);   // 水塔
+      b.add("cone", x - w * 0.2, h + 2.3, z, w * 0.45, 0.6, w * 0.45, 0x78716c);
+      b.add("cyl", x + w * 0.28, h + 1.9, z, 0.09, 3, 0.09, 0xcbd5e1);          // 天線
+      b.add("ball", x + w * 0.28, h + 3.45, z, 0.25, 0.25, 0.25, 0xff4d4d, true);
+      b.add("box", inner - s * 0.25, h * 0.55, z + w * 0.42, 0.3, h * 0.55, 0.14, neon, true); // 霓虹燈管
+      b.add("box", x, h * 0.82, front + 0.08, w * 0.85, 0.9, 0.1, neon, true);  // 發光招牌
+      b.halo(x, h * 0.82, front + 0.4, neon);
+    }
+
+    function buildSides(b, t, theme) {
+      const rows = [10.5, 18, 27];
+      rows.forEach((rx, row) => [-1].forEach((s) => {
+        for (let z = -4; z > -CHUNK; z -= 8) {
+          const x = s * (rx + rnd(-.8, .8)), zz = z + rnd(-1, 1);
+          if (theme === "city" || theme === "cyber") {
+            building(b, t, s, x, zz, rnd(7, 12) + row * 5, rnd(3.8, 5));
+          } else if (theme === "forest") {
+            tree(b, x, zz, rnd(7, 10) + row * 3, [0x166534, 0x15803d, 0x22a35a]);
+            tree(b, x + s * 3, zz + 3.5, rnd(5, 9) + row * 2, [0x14532d, 0x1f7a46, 0x34b36b]);
+            for (let i = 0; i < 4; i++) b.add("cyl", x - s * rnd(1, 2.4), rnd(4, 7), zz + rnd(-2, 2), 0.06, rnd(2, 5), 0.06, 0x65a30d);
+            if (row === 0) {
+              mushroom(b, t, s * rnd(8, 9), zz + 3, rnd(1.6, 2.8));
+              crystals(b, t, s * rnd(13, 14.5), zz - 2);
+              for (let i = 0; i < 3; i++) b.add("cyl", s * 14 + i * 1.6 * s, 1 + i * .4, zz + 2, 0.8, rnd(2, 4.5), 0.8, pick(t.walls), false, 0, 0, i === 2 ? .25 : 0);
+              b.add("box", s * 15.5, 4.3, zz + 2, 4, 0.5, 1.1, t.walls[1], false, 0, 0, s * 0.08);
+            }
+          } else {                                 // 天空神殿與浮空島
+            const y = row * 2.5 - 0.5;
+            b.add("cyl", x, y, zz, 6, 0.7, 6, 0x86d37a);
+            b.add("cone", x, y - 2.4, zz, 6, 4, 6, 0xb8906a, false, Math.PI);
+            for (let i = 0; i < 4; i++) {
+              const px = x + (i % 2 ? 1.4 : -1.4), pz = zz + (i < 2 ? 1.2 : -1.2);
+              b.add("cyl", px, y + 2.4, pz, 0.45, 4.2, 0.45, 0xffffff);
+              b.add("box", px, y + 4.6, pz, 0.75, 0.25, 0.75, 0xfbbf24);
+            }
+            b.add("box", x, y + 4.95, zz, 4, 0.45, 3.6, pick(t.walls));
+            b.add(row % 2 ? "ball" : "cone", x, y + 6, zz, 3, 2.2, 3, 0xfbbf24);
+            b.halo(x, y + 7.4, zz, 0xfbbf24);
+            tree(b, x + s * 2.2, zz + 2, rnd(2, 3), [0xf9a8d4, 0xf472b6, 0xfbcfe8], y);
+          }
+        }
+      }));
+      // 地面填充：讓每一塊空地都有細節
+      for (let i = 0; i < 420; i++) {
+        const s = -1, x = s * rnd(8, 40), z = rnd(-CHUNK, 0);
+        if (theme === "sky") b.add("ball", x, rnd(-4, -2.5), z, rnd(3, 6), rnd(1.2, 2.2), rnd(3, 6), pick([0xffffff, 0xffeedd, 0xfde2f3]));
+        else if (theme === "forest") b.add(i % 3 ? "cone" : "ball", x, 0.1, z, rnd(.4, 1.3), rnd(.5, 1.4), rnd(.4, 1.3), pick([0x2f855a, 0x3f9d5f, 0x276749]));
+        else b.add("box", x, -0.1, z, rnd(.4, 2), rnd(.2, 1), rnd(.4, 2), pick(t.walls));
+      }
+      if (theme === "city" || theme === "cyber") {
+        [-1].forEach((s) => {
+          b.add("box", s * 14.3, 6.5, -CHUNK / 2, 3, 0.5, CHUNK, 0x3f4a63);
+          b.add("box", s * 12.8, 7, -CHUNK / 2, 0.1, 0.12, CHUNK, t.glow, true);
+          for (let k = -4; k > -CHUNK; k -= 8) b.add("box", s * 14.3, 3.2, k - 3, 0.9, 6.4, 0.9, 0x64748b);
+        });
+      }
+    }
+
+    function addBillboards(group, t) {
+      t.signs.forEach((text, i) => {
+        const color = "#" + tint.set(t.neon[i % t.neon.length]).getHexString();
+        const tex = canvasTex(512, 192, (g) => {
+          g.fillStyle = "#0b1023"; g.fillRect(0, 0, 512, 192);
+          g.strokeStyle = color; g.lineWidth = 14; g.strokeRect(10, 10, 492, 172);
+          g.fillStyle = color; g.font = "900 68px sans-serif";
+          g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(text, 256, 100);
+        });
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 2.1), new THREE.MeshBasicMaterial({ map: tex }));
+        const s = -1;
+        m.position.set(s * 8.6, 6 + i, -5 - i * 9);
+        m.rotation.y = Math.PI / 2;
+        group.add(m);
+      });
+    }
+
+    // ---------- 第三層：天空、遠景與空中動態 ----------
+    function buildBackdrop(root, t, theme) {
+      const dome = new THREE.SphereGeometry(300, 24, 16);
+      const colors = [], a = new THREE.Color(t.low), z = new THREE.Color(t.top);
+      const p = dome.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        tint.copy(a).lerp(z, Math.max(0, Math.min(1, p.getY(i) / 130)));
+        colors.push(tint.r, tint.g, tint.b);
+      }
+      dome.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+      root.add(new THREE.Mesh(dome, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false })));
+
+      const far = createBatch();
+      const shade = (k) => tint.set(t.far).lerp(new THREE.Color(t.low), k).getHex();
+      for (let layer = 0; layer < 3; layer++) {
+        const dz = -150 - layer * 30, col = shade(layer * 0.28);
+        for (let x = -170; x <= 170; x += 9) {
+          const h = rnd(10, 26) + layer * 9;
+          if (theme === "city" || theme === "cyber") {
+            const hh = h * (0.6 + Math.random() * 0.6);
+            far.add("box", x, hh / 2, dz, rnd(5, 8), hh, 4, col, true);
+            for (let y = 4; y < hh; y += 4) if (Math.random() > .4) far.add("box", x + rnd(-2, 2), y, dz + 2.1, 0.7, 0.7, 0.1, pick(t.neon), true);
+          } else far.add("cone", x, h / 2 - 2, dz, rnd(18, 30), h, 8, col, true);
+        }
+      }
+      for (let i = 0; i < 26; i++) {               // 積木雲（多層次）
+        const x = rnd(-90, 90), y = rnd(20, 44), zz = rnd(-140, -55);
+        const col = theme === "cyber" ? 0x8b5cf6 : theme === "forest" ? 0xcdeee0 : 0xffffff;
+        for (let k = 0; k < 5; k++) far.add("box", x + k * 2.2 - 4, y + rnd(-.6, 1), zz + rnd(-1, 1), rnd(3, 4.5), rnd(1, 2.4), 2.5, col, true);
+      }
+      for (let i = 0; i < 7; i++) {                // 浮空島
+        const s = i % 2 ? 1 : -1, x = s * rnd(14, 60), y = rnd(17, 30), zz = rnd(-130, -75);
+        far.add("cyl", x, y, zz, 8, 1, 8, 0x6bbf73);
+        far.add("cone", x, y - 3, zz, 8, 5, 8, 0x8a6a55, false, Math.PI);
+        tree(far, x, zz, rnd(3, 5), [t.neon[0], t.neon[1]], y);
+      }
+      far.build(root);
+      root.children.forEach((m) => { if (m.isInstancedMesh && m.material.isMeshBasicMaterial) m.material.fog = false; });
+    }
+
+    // 飛行物：同一批零件放進一個 InstancedMesh
+    const FLYER_MODELS = {
+      bird:    [[0, 0, 0, .25, .2, .8, 0x1e293b], [-.65, 0, 0, 1.1, .07, .4, 0xf1f5f9, 1], [.65, 0, 0, 1.1, .07, .4, 0xf1f5f9, -1]],
+      drone:   [[0, 0, 0, 1, .35, 1, 0x475569], [-.8, .2, 0, .8, .06, .2, 0xcbd5e1], [.8, .2, 0, .8, .06, .2, 0xcbd5e1], [0, -.25, .4, .3, .2, .3, 0xff3366]],
+      car:     [[0, 0, 0, 2.4, .5, 1, 0x7c3aed], [.2, .45, 0, 1.2, .4, .9, 0x7dd3fc], [-1.25, 0, 0, .15, .2, .8, 0xff2bd6], [-2.6, 0, 0, 2.6, .07, .15, 0x22d3ee]],
+      airship: [[0, 0, 0, 8, 2.6, 2.6, 0xf8fafc], [0, 0, 0, 2, 2.75, 2.75, 0xf43f5e], [0, -1.7, 0, 2.4, .7, 1, 0x334155], [-4, 0, 0, 1.4, 3.6, .2, 0xfacc15]]
+    };
+    function createFlock(root, kind, count) {
+      const parts = FLYER_MODELS[kind];
+      const mesh = new THREE.InstancedMesh(GEO.box, new THREE.MeshBasicMaterial(), count * parts.length);
+      mesh.frustumCulled = false;
+      const items = [];
+      for (let i = 0; i < count; i++) {
+        const big = kind === "airship";
+        items.push({ x: rnd(-60, 60), y: big ? rnd(19, 25) : rnd(9, 19), z: big ? rnd(-90, -60) : rnd(-70, -15), v: (i % 2 ? 1 : -1) * (big ? 2 : rnd(4, 11)), phase: rnd(0, 6) });
+        parts.forEach((p, k) => mesh.setColorAt(i * parts.length + k, tint.set(p[6])));
+      }
+      root.add(mesh);
+      return { mesh, parts, items, kind };
+    }
+    function updateFlock(f, dt, time) {
+      f.items.forEach((it, i) => {
+        it.x += it.v * dt;
+        if (Math.abs(it.x) > 65) it.x = -65 * Math.sign(it.v);
+        const y = it.y + Math.sin(time * 2 + it.phase) * 0.5, dir = Math.sign(it.v);
+        f.parts.forEach((p, k) => {
+          const flap = f.kind === "bird" && p[7] ? Math.sin(time * 10 + it.phase) * 0.6 * p[7] : 0;
+          dummy.position.set(it.x + p[0] * dir, y + p[1] - flap * 0.5, it.z + p[2]);
+          dummy.rotation.set(0, 0, flap);
+          dummy.scale.set(p[3], p[4], p[5]);
+          dummy.updateMatrix();
+          f.mesh.setMatrixAt(i * f.parts.length + k, dummy.matrix);
+        });
+      });
+      f.mesh.instanceMatrix.needsUpdate = true;
+    }
+
+    // ---------- 第四層：粒子與打擊特效（全部使用物件池） ----------
+    function createPool(size, pointSize, additive, gravity) {
+      const pos = new Float32Array(size * 3).fill(-999), col = new Float32Array(size * 3);
+      const data = Array.from({ length: size }, () => ({ life: 0, vx: 0, vy: 0, vz: 0 }));
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+      const pts = new THREE.Points(geo, new THREE.PointsMaterial({ map: glowTex, size: pointSize, vertexColors: true, transparent: true, opacity: additive ? 1 : 0.5, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending }));
+      pts.frustumCulled = false;
+      scene.add(pts);
+      let next = 0;
+      return {
+        emit(x, y, z, color, vx, vy, vz, life) {
+          const i = next; next = (next + 1) % size;
+          pos.set([x, y, z], i * 3);
+          tint.set(color); col.set([tint.r, tint.g, tint.b], i * 3);
+          Object.assign(data[i], { vx, vy, vz, life });
+          geo.attributes.color.needsUpdate = true;
+        },
+        update(dt) {
+          for (let i = 0; i < size; i++) {
+            const d = data[i];
+            if (d.life <= 0) continue;
+            d.life -= dt; d.vy -= gravity * dt;
+            pos[i * 3] += d.vx * dt; pos[i * 3 + 1] += d.vy * dt; pos[i * 3 + 2] += d.vz * dt;
+            if (d.life <= 0) pos[i * 3 + 1] = -999;
+          }
+          geo.attributes.position.needsUpdate = true;
+        }
+      };
+    }
+    const sparks = createPool(900, 0.55, true, 9);
+    const dust = createPool(150, 0.8, false, -0.6);
+    const ambient = createPool(700, 0.3, true, 0);
+
+    const shockwaves = Array.from({ length: 5 }, () => {
+      const m = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.05, 6, 32), new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+      m.visible = false; m.userData.life = 0; scene.add(m);
+      return m;
+    });
+    const textCache = {};
+    const popups = Array.from({ length: 8 }, () => {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false }));
+      s.visible = false; s.userData.life = 0; s.scale.set(2.6, 1.3, 1); scene.add(s);
+      return s;
+    });
+    let waveNext = 0, popNext = 0, dustTimer = 0;
+
+    function burst(x, y, z, color, count) {
+      for (let i = 0; i < count * 6; i++) {
+        const a = rnd(0, Math.PI * 2), v = rnd(2, 8);
+        sparks.emit(x, y, z, i % 4 ? color : 0xffffff, Math.cos(a) * v, rnd(-1, 8), Math.sin(a) * v * 0.6, rnd(0.4, 0.95));
+      }
+      const w = shockwaves[waveNext++ % shockwaves.length];
+      w.position.set(x, y, z); w.material.color.set(color); w.userData.life = 0.45; w.visible = true;
+    }
+    function popText(x, y, z, text, color) {
+      if (!textCache[text]) textCache[text] = canvasTex(256, 128, (g) => {
+        g.font = "900 72px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+        g.lineWidth = 10; g.strokeStyle = "#0f172a"; g.strokeText(text, 128, 64);
+        g.fillStyle = color; g.fillText(text, 128, 64);
+      });
+      const s = popups[popNext++ % popups.length];
+      s.material.map = textCache[text]; s.material.needsUpdate = true;
+      s.position.set(x, y + 1, z); s.userData.life = 0.9; s.visible = true;
+    }
+
+    // ---------- 場景建立與每幀更新（世界沿 X 軸展開） ----------
+    function createWorld(theme) {
+      const t = THEMES[theme], root = new THREE.Group(), chunks = [];
+      const back = new THREE.Group();
+      buildBackdrop(back, t, theme);
+      back.position.y = -4;
+      root.add(back);
+      let ground = null;
+      if (theme !== "sky") {
+        ground = new THREE.Mesh(new THREE.PlaneGeometry(420, 320), new THREE.MeshLambertMaterial({ color: t.ground }));
+        ground.rotation.x = -Math.PI / 2; ground.position.set(0, -4.6, -90);
+        root.add(ground);
+      }
+      const lane = new THREE.Group();               // 街景轉 90 度，放在遊戲平面後方
+      lane.rotation.y = -Math.PI / 2;
+      lane.position.set(0, -4, -4);
+      root.add(lane);
+      for (let i = 0; i < 6; i++) {
+        const g = new THREE.Group(), b = createBatch();
+        buildTrack(b, t, theme);
+        buildSides(b, t, theme);
+        b.build(g);
+        addBillboards(g, t);
+        lane.add(g); chunks.push(g);
+      }
+      const flocks = [createFlock(root, "bird", 24), createFlock(root, "airship", 2)];
+      if (theme === "city" || theme === "cyber") flocks.push(createFlock(root, "drone", 8), createFlock(root, "car", 14));
+      let falls = null;
+      if (theme === "forest") {
+        falls = [-1, 1].map((side) => {
+          const tex = canvasTex(64, 256, (g) => {
+            g.fillStyle = "rgba(125,211,252,0.55)"; g.fillRect(0, 0, 64, 256);
+            g.fillStyle = "rgba(255,255,255,0.75)";
+            for (let i = 0; i < 90; i++) g.fillRect(rnd(0, 62), rnd(0, 256), 2, rnd(10, 45));
+          });
+          tex.wrapT = THREE.RepeatWrapping;
+          const m = new THREE.Mesh(new THREE.PlaneGeometry(9, 22), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+          m.position.set(side * 22, 6, -48);
+          root.add(m);
+          return { tex, mesh: m, side };
+        });
+      }
+      return { root, back, ground, chunks, flocks, falls, t };
+    }
+
+    function buildEnvironment(theme) {
+      activeTheme = theme;
+      if (!worlds[theme]) { worlds[theme] = createWorld(theme); envGroup.add(worlds[theme].root); }
+      world = worlds[theme];
+      Object.keys(worlds).forEach((k) => { worlds[k].root.visible = k === theme; });
+      const t = world.t;
+      scene.background = new THREE.Color(t.low);
+      scene.fog = new THREE.FogExp2(t.low, theme === "cyber" ? 0.011 : 0.008);
+      hemiLight.color.setHex(theme === "sky" ? 0xfff7ed : 0xe0f2fe);
+      accentLight.color.setHex(t.glow);
+      accentLight.intensity = 0.5;
+      dirLight.intensity = theme === "sky" ? 0.45 : 0.9;
+      hemiLight.intensity = theme === "sky" ? 0.6 : 0.9;
+    }
+
+    let lastFrame = 0, slowFrames = 0, ratio = Math.min(window.devicePixelRatio || 1, 1.5);
+    function updateWorld(dt, now, camX) {
+      const time = now * 0.001;
+      const base = Math.floor(camX / CHUNK);
+      world.chunks.forEach((g, i) => {
+        const slot = base - 3 + ((i - base) % 6 + 6) % 6;
+        g.position.z = -slot * CHUNK;
+      });
+      world.back.position.x = camX * 0.94;
+      if (world.ground) world.ground.position.x = camX;
+      world.flocks.forEach((f) => { f.mesh.position.x = camX; updateFlock(f, dt, time); });
+      if (world.falls) world.falls.forEach((f) => { f.tex.offset.y += dt * 0.7; f.mesh.position.x = camX + f.side * 22; });
+      for (let i = 0; i < 3; i++) ambient.emit(camX + rnd(-18, 18), rnd(0.5, 12), rnd(-12, 3), Math.random() > .3 ? world.t.dust : 0xffffff, rnd(-.5, .5), activeTheme === "sky" ? rnd(-1.2, -.3) : rnd(-.3, .6), 0, rnd(2, 4));
+      sparks.update(dt); dust.update(dt); ambient.update(dt);
+      shockwaves.forEach((w) => {
+        if (!w.visible) return;
+        w.userData.life -= dt;
+        w.scale.setScalar(1 + (0.45 - w.userData.life) * 9);
+        w.material.opacity = Math.max(0, w.userData.life * 2);
+        w.visible = w.userData.life > 0;
+      });
+      popups.forEach((s) => {
+        if (!s.visible) return;
+        s.userData.life -= dt;
+        s.position.y += dt * 2;
+        s.material.opacity = Math.min(1, s.userData.life * 2);
+        s.visible = s.userData.life > 0;
+      });
+      // 自動畫質：裝置持續掉幀時降低解析度
+      if (now - lastFrame > 24 && now - lastFrame < 200) slowFrames++; else slowFrames = Math.max(0, slowFrames - 1);
+      lastFrame = now;
+      if (slowFrames > 90 && ratio > 0.75) {
+        ratio -= 0.25; slowFrames = 0;
+        renderer.setPixelRatio(ratio); handleResize();
+      }
+    }
+
+    // 章節與關卡資料（1～10 關完整；11～20 關預留結構）
+    const CHAPTERS = [
+      { id: 1, name: "繁華消費都市", icon: "🏙️", theme: "city", range: [1, 5], color: "from-sky-900/70 to-slate-900/90", border: "border-sky-400/50", desc: "日常理財與消費防線：想要與需要、記帳、緊急預備金、活存定存、信用卡。" },
+      { id: 2, name: "暗黑詐騙賽博城", icon: "🌃", theme: "cyber", range: [6, 10], color: "from-fuchsia-900/70 to-slate-900/90", border: "border-fuchsia-400/50", desc: "防詐與風險守衛：一頁式詐騙、假投資群組、OTP 保護、合法借貸、保險魔王。" },
+      { id: 3, name: "奇幻財富迷霧森林", icon: "🌲", theme: "forest", range: [11, 15], color: "from-emerald-900/70 to-slate-900/90", border: "border-emerald-400/50", desc: "投資入門（第 11～15 關資料預留中，確認後即可補齊完整題庫）。" },
+      { id: 4, name: "黃金雲端天空之城", icon: "☁️", theme: "sky", range: [16, 20], color: "from-amber-900/70 to-slate-900/90", border: "border-amber-400/50", desc: "資產配置與總複習（第 16～20 關資料預留中，含最終財富大魔王）。" }
+    ];
+
+    const LEVELS_1_TO_10 = [
+      { id: 1, chapter: 1, title: "想要與需要", isBoss: false, duration: 18, enemyType: "barricade", npc: { avatar: "🧙‍♂️", name: "精靈銀行家", role: "都市理財導師" }, story: "勇者，消費都市的衝動拒馬擋住去路了！先分清需要與想要再前進。", card: {"idea": ["「需要」是維持生活、學習不可少的支出；「想要」是讓生活更舒服、但可以延後的支出。", "錢花在一處，就不能花在另一處，放棄掉的最好選擇叫「機會成本」。"], "case": ["小安每月零用錢 3,000 元，餐費與交通固定要 2,200 元，只剩 800 元。", "若花 750 元抽公仔，就只剩 50 元，臨時要買講義便不夠。"], "tip": "先付需要，再存目標，最後才給想要。"}, quiz: {"question": "你有 1,000 元。下週要繳 400 元教材費，今天又看到喜歡的球鞋配件特價 800 元。怎麼做最合適？", "options": ["先買特價配件，教材費下週再想辦法", "先留下 400 元教材費，配件等錢夠了再評估", "向同學借錢，兩樣一起買"], "answer": 1, "why": ["買完只剩 200 元，必要支出出現缺口。", "先保住必要支出，剩下的 600 元可以存著。", "為了想要的東西借錢，等於預支未來的零用錢。"], "explain": "特價只代表價格變低，不代表你需要它。先扣除確定要付的錢，才知道真正能花多少。"} },
+      { id: 2, chapter: 1, title: "記帳的重要性", isBoss: false, duration: 18, enemyType: "spike_orange", npc: { avatar: "🧙‍♂️", name: "精靈銀行家", role: "都市理財導師" }, story: "漏財炸彈正在街頭滾動！用記帳看穿隱形支出。", card: {"idea": ["記帳是記下收入與支出，找出錢的流向。", "「預算」是花錢前先分配額度；「現金流」是錢流入減流出。", "「固定支出」每月金額相近，如電話費；「變動支出」像飲料、娛樂，較容易調整。"], "case": ["每天一杯 75 元飲料，30 天是 2,250 元，一年約 27,000 元。", "改成每週喝 3 杯，一年約 11,700 元，可多存約 15,000 元。"], "tip": "先記一週，再分類，最後才調整。"}, quiz: {"question": "阿哲每月收入 6,000 元，月底總是歸零，卻說不出錢花去哪。第一步最該做什麼？", "options": ["立刻規定自己完全不花娛樂費", "連續記帳幾週，分類後找出可調整的項目", "找一份收入更高的打工就好"], "answer": 1, "why": ["沒有資料就設極端限制，通常很難持續。", "看清實際流向，才能訂出做得到的預算。", "收入增加但習慣不變，仍可能月月歸零。"], "explain": "記帳的價值在回顧：把支出分成固定、必要、想要三類，再決定下個月的額度。"} },
+      { id: 3, chapter: 1, title: "緊急預備金", isBoss: false, duration: 19, enemyType: "spike_red", npc: { avatar: "🧙‍♂️", name: "精靈銀行家", role: "都市理財導師" }, story: "突發狀況襲來！準備好備用金就能穩住陣腳。", card: {"idea": ["「緊急預備金」是應付失業、生病、維修等意外的錢。", "常見建議是 3 到 6 個月必要支出，並放在容易領出的地方，即「流動性」高。", "它和旅遊、換手機的存款分開放，動用後要記得慢慢補回來。"], "case": ["小雯每月必要支出 15,000 元，目標是 45,000 至 90,000 元。", "每月存 3,000 元，15 個月可達 45,000 元。"], "tip": "急用錢要拿得到，不拿去冒險。"}, quiz: {"question": "你打工存了 30,000 元，沒有其他存款。朋友推薦把全部投入波動很大的股票，你會怎麼做？", "options": ["全部投入，賺到的就是預備金", "先保留預備金在活存等易領處，閒錢再考慮投資", "全部花掉，有事再刷卡"], "answer": 1, "why": ["急用時若剛好下跌，只能賠錢賣出。", "應急與投資分開，意外來時不必被迫賣出或借錢。", "刷卡是借款，還不出來會產生利息。"], "explain": "預備金的目的是安全與隨時可用，不是追求高報酬。"} },
+      { id: 4, chapter: 1, title: "銀行活存與定存", isBoss: false, duration: 19, enemyType: "barricade", npc: { avatar: "🧙‍♂️", name: "精靈銀行家", role: "都市理財導師" }, story: "搞懂活存與定存的彈性差異，別把近期要用到的錢卡死。", card: {"idea": ["活存可隨時提領，利率較低；定存約定期間，利率通常較高。", "「72 法則」：72 ÷ 年報酬率 ≈ 本金翻倍所需年數（假設複利）。", "「流動性」指錢能多快拿出來用；提前解約定存，利息通常打折。"], "case": ["假設年利率 2%，72÷2＝約 36 年翻倍；6% 約 12 年。", "10 萬元存一年、假設利率 1.7%，利息約 1,700 元。"], "tip": "近期要用放活存，確定不動才定存。"}, quiz: {"question": "你有 50,000 元，其中 20,000 元是下個月要繳的學費，其餘一年內用不到。如何安排較好？", "options": ["全部存一年期定存", "學費留活存，其餘 30,000 元考慮定存", "全部放家裡抽屜"], "answer": 1, "why": ["繳學費時得提前解約，利息通常打折。", "依用錢時間分配，兼顧流動性與利息。", "沒有利息，還有遺失風險。"], "explain": "先看「何時要用」，再看利率。通膨若高於存款利率，錢的購買力仍會下降。"} },
+      { id: 5, chapter: 1, title: "信用卡與循環利息陷阱", isBoss: false, duration: 20, enemyType: "spike_red", npc: { avatar: "🧙‍♂️", name: "精靈銀行家", role: "都市理財導師" }, story: "卡債炸彈逼近！千萬別讓循環利息滾成雪球。", card: {"idea": ["信用卡是先消費、後付款的短期信用。", "沒繳清的金額會計算「循環利息」，年利率最高可到 15%。", "「最低應繳金額」只是當期最少要付的錢，繳了它，其餘欠款仍要付利息。"], "case": ["欠款 50,000 元、年利率 15%，一個月利息約 625 元。", "簡化試算：每月固定還 1,000 元且不再刷，約要 6.6 年，共還約 79,000 元。"], "tip": "刷得出，也要當期繳得清。"}, quiz: {"question": "本期卡費 12,000 元，你手上有 13,000 元可動用。銀行說最低只要繳 1,200 元。你會？", "options": ["只繳 1,200 元，留現金買新耳機", "全額繳清 12,000 元，耳機之後存錢再買", "這期先不繳，下期一起付"], "answer": 1, "why": ["剩下的金額會開始計算循環利息。", "不產生循環利息，也維持良好信用紀錄。", "逾期可能有違約金並影響信用紀錄。"], "explain": "最低應繳只是避免逾期的門檻，不代表其餘金額免費。"} },
+      { id: 6, chapter: 2, title: "網購與一頁式詐騙", isBoss: false, duration: 20, enemyType: "ghost_purple", npc: { avatar: "🛡️", name: "防詐衛隊長", role: "賽博城巡守" }, story: "賽博城出現假貨幽靈！看到誇大低價與倒數計時要提高警覺。", card: {"idea": ["「一頁式詐騙」用單一網頁和廣告，以超低價誘人下單。", "常見警訊：倒數計時、查無公司資料、只留通訊軟體客服。", "付款前先查商家名稱、地址、客服電話與退貨方式，再搜尋有無受害分享。"], "case": ["原價約 3,000 元的球鞋，廣告只賣 599 元，限時 5 分鐘。", "貨到付款也可能收到劣質品，599 元難以追回。"], "tip": "太便宜先查證，越催越要停。"}, quiz: {"question": "社群廣告賣 599 元名牌鞋，倒數 3 分鐘，網站只有通訊軟體帳號。你會？", "options": ["選貨到付款，沒風險", "停止下單，查商家資料或改到可信平台購買", "先匯款搶名額，有問題再退"], "answer": 1, "why": ["包裹付款後才發現是假貨，很難追討。", "查證能打破限時壓力，也能確認售後管道。", "匯給不明帳戶後，錢往往拿不回來。"], "explain": "正規網購通常享有七天猶豫期（部分商品例外），但詐騙賣家根本找不到人。可撥 165 查詢。"} },
+      { id: 7, chapter: 2, title: "假投資群組與高報酬話術", isBoss: false, duration: 21, enemyType: "ghost_purple", npc: { avatar: "🛡️", name: "防詐衛隊長", role: "賽博城巡守" }, story: "別信群組明牌！穩賺不賠都是詐騙幽靈的陷阱。", card: {"idea": ["投資的「風險」與「報酬」相伴，沒有穩賺不賠。", "假投資常用明牌群組、假獲利截圖、要求匯款到個人帳戶。", "台灣合法投資業者須經金管會核准；陌生群組、不明 App 與私人帳戶都要警覺。"], "case": ["對方宣稱月賺 20%。10 萬元若月月成長 20%，一年會變約 89 萬元。", "這種承諾極不合理，先小額出金也常是誘餌。"], "tip": "保證高獲利，就是高警訊。"}, quiz: {"question": "網友邀你進群組，老師保證月賺 20%。你先投 3,000 元真的領回 3,600 元，對方要你加碼 5 萬。你會？", "options": ["既然領得到錢，就加碼", "停止匯款、保留對話，撥 165 查證", "找同學一起投，分擔風險"], "answer": 1, "why": ["小額出金是取得信任的常見手法。", "及早停損並保存證據，有助後續處理。", "拉人加入只會擴大受害。"], "explain": "查證要看業者是否經金管會核准，而不是看截圖或群組成員的說法。"} },
+      { id: 8, chapter: 2, title: "個資保護與OTP驗證碼", isBoss: false, duration: 21, enemyType: "ghost_purple", npc: { avatar: "🛡️", name: "防詐衛隊長", role: "賽博城巡守" }, story: "OTP 驗證碼是最後防線，絕不唸給任何人！", card: {"idea": ["「個資」包括身分資料、帳號、卡號等。", "「OTP」是一次性密碼，用來確認是本人操作；交出去等於交出鑰匙。", "官方客服不會向你索取密碼或驗證碼；簡訊裡的不明連結也不要點，可疑時撥 165。"], "case": ["假客服說訂單重複扣款 12,000 元，要你唸出簡訊 6 位數驗證碼。", "一旦唸出，對方可能完成盜刷或轉帳。"], "tip": "驗證碼不給人，查證自己打。"}, quiz: {"question": "「銀行客服」來電，能說出你的姓名，要你提供剛收到的 OTP 以取消扣款。你會？", "options": ["對方知道我的名字，應該是真的，提供驗證碼", "掛斷，撥打卡片背面或官網的客服電話查證", "只告訴對方前三碼"], "answer": 1, "why": ["個資可能早已外洩，知道姓名不代表身分。", "由你主動聯絡官方管道，才能確認真偽。", "任何部分都不該透露。"], "explain": "先看簡訊內容寫的交易項目；不是自己操作的，就立即通知銀行。"} },
+      { id: 9, chapter: 2, title: "合法借貸與高利貸", isBoss: false, duration: 22, enemyType: "spike_red", npc: { avatar: "🛡️", name: "防詐衛隊長", role: "賽博城巡守" }, story: "看清總費用年百分率，遠離地下錢莊陷阱。", card: {"idea": ["比較借款要看「總費用年百分率」，它把利息與手續費換算成年成本。", "台灣民法規定約定利率超過年息 16% 的部分無效。", "簽約前要看清還款總額、期數與違約金，不簽空白文件。"], "case": ["借 10,000 元，先扣 2,000 元手續費，只拿到 8,000 元，30 天後還 10,000 元。", "30 天成本 25%，換算一年約 300%。"], "tip": "看總成本，不看撥款快。"}, quiz: {"question": "急需 8,000 元修電腦，廣告寫「免審核、秒撥款，交出提款卡即可」。你會？", "options": ["先借再說，下個月就還", "拒絕，改向家人、學校或合法金融機構詢問", "簽空白本票換較低利息"], "answer": 1, "why": ["實際費用可能遠高於廣告。", "合法管道會清楚揭露利率與費用。", "空白本票可能被任意填寫金額。"], "explain": "提款卡與密碼交給他人，帳戶可能被用於詐騙，本人也可能涉及法律責任。"} },
+      { id: 10, chapter: 2, title: "保險的基本概念（轉嫁風險）", isBoss: true, duration: 28, enemyType: "boss_wizard", npc: { avatar: "🛡️", name: "防詐衛隊長", role: "賽博城巡守" }, story: "第二章魔王「詐騙黑心巫師」現身！用風險轉嫁的智慧擊敗他！", card: {"idea": ["保險是用固定「保費」，把承擔不起的大額損失轉給保險公司。", "「保額」是理賠額度；「除外責任」是不理賠的情況。", "挑選時先看自己最怕哪種損失，再比較保障範圍、保費與能否持續繳納。"], "case": ["阿明年繳 3,000 元意外險，約每天 8 元。", "若意外醫療自費 60,000 元，沒有保障就得動用積蓄；實際理賠依條款。"], "tip": "先保大風險，看清條款再簽。"}, quiz: {"question": "你剛打工，預算有限，每天騎車通勤。哪個規劃較合理？", "options": ["先買手機螢幕小額保險，其他不管", "先確認基本保障與意外風險，保費控制在負擔得起的範圍", "把預備金全拿去買高額儲蓄型保單"], "answer": 1, "why": ["螢幕損壞多半負擔得起，重大事故才是關鍵。", "優先轉嫁衝擊大的風險，且能長期繳費。", "急用時提前解約可能虧損。"], "explain": "保險不能取代預備金：小意外靠存款，大風險靠保險。"} },
+    ];
+
+    const LEVELS_11_TO_20_PLACEHOLDERS = [
+      { id: 11, title: "通貨膨脹與購買力", enemyType: "spike_orange" },
+      { id: 12, title: "複利的威力（72法則）", enemyType: "barricade" },
+      { id: 13, title: "股票是什麼", enemyType: "spike_red" },
+      { id: 14, title: "債券是什麼", enemyType: "barricade" },
+      { id: 15, title: "ETF與共同基金", enemyType: "ghost_purple" },
+      { id: 16, title: "風險與報酬的關係", enemyType: "spike_red" },
+      { id: 17, title: "分散投資", enemyType: "barricade" },
+      { id: 18, title: "定期定額投資法", enemyType: "spike_orange" },
+      { id: 19, title: "追高殺低的心理陷阱", enemyType: "ghost_purple" },
+      { id: 20, title: "長期財務規劃總複習", enemyType: "boss_wizard" }
+    ].map((item) => ({
+      id: item.id,
+      chapter: item.id <= 15 ? 3 : 4,
+      title: item.title,
+      isBoss: item.id === 20,
+      duration: item.id === 20 ? 30 : 22,
+      enemyType: item.enemyType,
+      npc: { avatar: "🦉", name: "老練投資長", role: "雲端導師" },
+      story: "此關卡資料已預留，確認前 10 關後即可補齊第二階段完整劇情與題庫。",
+      wiki: "第 11～20 關【投資入門與資產配置篇】資料陣列已預留，補齊後即可正式遊玩。",
+      example: "完成第 1～10 關後，即可無縫接續第 11～20 關。",
+      quiz: {
+        question: "此關卡為預留位置，請選擇確認：",
+        options: ["A. 了解，等待補齊第 11～20 關", "B. 確認", "C. 返回"],
+        answer: 0,
+        explain: "此為第 11～20 關預留位置。"
+      }
+    }));
+
+    const ALL_LEVELS = [...LEVELS_1_TO_10, ...LEVELS_11_TO_20_PLACEHOLDERS];
+
+    // 建立 3D Low-Poly 多零件勇者角色（頭盔、護目鏡、披風、手臂、雙腳、落地陰影）
+    const hero = new THREE.Group();
+    const heroRig = { leftArm: null, rightArm: null, leftLeg: null, rightLeg: null, cape: null };
+
+    function buildHeroModel() {
+      const armorMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, metalness: 0.55, roughness: 0.28 });
+      const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.85, roughness: 0.22 });
+      const skinMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.55 });
+      const visorMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.8, metalness: 0.9, roughness: 0.1 });
+      const capeMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.65, side: THREE.DoubleSide });
+
+      // 柔和圓形落地陰影（Blob Shadow）
+      const shadowCanvas = document.createElement("canvas");
+      shadowCanvas.width = 64; shadowCanvas.height = 64;
+      const sctx = shadowCanvas.getContext("2d");
+      const grad = sctx.createRadialGradient(32, 32, 4, 32, 32, 30);
+      grad.addColorStop(0, "rgba(0,0,0,0.65)");
+      grad.addColorStop(1, "rgba(0,0,0,0)");
+      sctx.fillStyle = grad;
+      sctx.fillRect(0, 0, 64, 64);
+      const shadowMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.55, 1.55),
+        new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(shadowCanvas), transparent: true, depthWrite: false })
+      );
+      shadowMesh.rotation.x = -Math.PI / 2;
+      shadowMesh.position.y = 0.04;
+      hero.add(shadowMesh);
+
+      // 軀幹胸甲
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.92, 0.56), armorMat);
+      torso.position.y = 1.05;
+      const belt = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.18, 0.6), goldMat);
+      belt.position.y = 0.68;
+      hero.add(torso, belt);
+
+      // 披風（跑步時往後飄動）
+      const cape = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.98, 0.09), capeMat);
+      cape.position.set(0, 1.0, 0.36);
+      cape.rotation.x = 0.24;
+      hero.add(cape);
+      heroRig.cape = cape;
+
+      // 頭部與護目鏡頭盔
+      const headGroup = new THREE.Group();
+      headGroup.position.y = 1.88;
+      const face = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.64, 0.64), skinMat);
+      const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.38, 0.72), armorMat);
+      helmet.position.y = 0.22;
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.18, 0.12), visorMat);
+      visor.position.set(0, 0.06, -0.34);
+      const crest = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.5, 4), goldMat);
+      crest.position.set(0, 0.58, 0.04); crest.rotation.x = -0.3;
+      headGroup.add(face, helmet, visor, crest);
+      hero.add(headGroup);
+
+      // 左右手臂
+      const makeArm = (x) => {
+        const g = new THREE.Group();
+        g.position.set(x, 1.38, 0);
+        const upper = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.62, 0.28), armorMat);
+        upper.position.y = -0.26;
+        const glove = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.24, 0.32), goldMat);
+        glove.position.y = -0.58;
+        g.add(upper, glove);
+        hero.add(g);
+        return g;
+      };
+      heroRig.leftArm = makeArm(-0.62);
+      heroRig.rightArm = makeArm(0.62);
+
+      // 左右雙腳
+      const makeLeg = (x) => {
+        const g = new THREE.Group();
+        g.position.set(x, 0.62, 0);
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.44, 0.32), new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.4, roughness: 0.5 }));
+        leg.position.y = -0.2;
+        const boot = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.22, 0.46), goldMat);
+        boot.position.set(0, -0.48, -0.06);
+        g.add(leg, boot);
+        hero.add(g);
+        return g;
+      };
+      heroRig.leftLeg = makeLeg(-0.24);
+      heroRig.rightLeg = makeLeg(0.24);
+
+      hero.position.set(0, 0, 2.4);
+      scene.add(hero);
+    }
+    buildHeroModel();
+
+    // 3D 怪物與多零件寶物建模
+    function createEnemyMesh(type) {
+      const g = new THREE.Group();
+      if (type === "boss_wizard") {
+        // 魔王：暗黑斗篷 + 漂浮邪眼核心 + 雙角
+        const robe = new THREE.Mesh(new THREE.ConeGeometry(1.3, 2.6, 8), new THREE.MeshStandardMaterial({ color: 0x4c1d95, emissive: 0x2e1065, emissiveIntensity: 0.7, metalness: 0.5, roughness: 0.3 }));
+        robe.position.y = 1.3;
+        const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.75, 1), new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0xe11d48, emissiveIntensity: 0.95, metalness: 0.7, roughness: 0.2 }));
+        core.position.y = 2.85;
+        const hornL = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.95, 5), new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.9, roughness: 0.2 }));
+        hornL.position.set(-0.68, 3.15, 0); hornL.rotation.z = 0.55;
+        const hornR = hornL.clone();
+        hornR.position.x = 0.68; hornR.rotation.z = -0.55;
+        g.add(robe, core, hornL, hornR);
+        return { mesh: g, radius: 1.28, kind: "boss" };
+      }
+      if (type === "spike_red" || type === "spike_orange") {
+        // 陷阱路障型：帶尖刺鐵球炸彈（球體 + 一圈立體圓錐尖刺）
+        const col = type === "spike_red" ? 0xe11d48 : 0xea580c;
+        const ball = new THREE.Mesh(new THREE.SphereGeometry(0.66, 14, 14), new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.88, roughness: 0.25 }));
+        ball.position.y = 0.85;
+        const spikeMat = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.55, metalness: 0.75, roughness: 0.25 });
+        const dirs = [
+          [1,0,0,0,0,-Math.PI/2], [-1,0,0,0,0,Math.PI/2],
+          [0,1,0,0,0,0], [0,-1,0,Math.PI,0,0],
+          [0,0,1,Math.PI/2,0,0], [0,0,-1,-Math.PI/2,0,0]
+        ];
+        dirs.forEach(([dx,dy,dz,rx,ry,rz]) => {
+          const sp = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.52, 5), spikeMat);
+          sp.position.set(ball.position.x + dx * 0.78, ball.position.y + dy * 0.78, dz * 0.78);
+          sp.rotation.set(rx, ry, rz);
+          g.add(sp);
+        });
+        g.add(ball);
+        return { mesh: g, radius: 0.9, kind: "spike" };
+      }
+      if (type === "ghost_purple") {
+        // 幽靈/怪物型：立體身體 + 發光邪惡雙眼 + 惡魔角 + 漂浮觸手
+        const bodyMat = new THREE.MeshStandardMaterial({ color: 0x6b21a8, emissive: 0x3b0764, emissiveIntensity: 0.65, metalness: 0.35, roughness: 0.35 });
+        const eyeMat = new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfacc15, emissiveIntensity: 1.1 });
+        const body = new THREE.Mesh(new THREE.SphereGeometry(0.74, 14, 14), bodyMat);
+        body.position.y = 1.05;
+        const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.14), eyeMat);
+        eyeL.position.set(-0.24, 1.15, 0.68);
+        const eyeR = eyeL.clone(); eyeR.position.x = 0.24;
+        const hornL = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.48, 5), new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0xe11d48, emissiveIntensity: 0.5 }));
+        hornL.position.set(-0.42, 1.72, 0); hornL.rotation.z = 0.35;
+        const hornR = hornL.clone(); hornR.position.x = 0.42; hornR.rotation.z = -0.35;
+        g.add(body, eyeL, eyeR, hornL, hornR);
+        [-0.36, 0, 0.36].forEach((tx) => {
+          const tent = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.55, 5), bodyMat);
+          tent.position.set(tx, 0.38, 0); tent.rotation.x = Math.PI;
+          g.add(tent);
+        });
+        return { mesh: g, radius: 0.85, kind: "ghost" };
+      }
+      // 紅白/黑黃相間斜紋立體工地拒馬 / 寶箱怪
+      const base = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.92, 0.72), new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x991b1b, emissiveIntensity: 0.35, metalness: 0.5, roughness: 0.35 }));
+      base.position.y = 0.72;
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.26, 0.76), new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xca8a04, emissiveIntensity: 0.45, metalness: 0.7, roughness: 0.25 }));
+      stripe.position.y = 0.82;
+      const legL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.55, 0.42), new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.4 }));
+      legL.position.set(-0.52, 0.28, 0);
+      const legR = legL.clone(); legR.position.x = 0.52;
+      g.add(base, stripe, legL, legR);
+      return { mesh: g, radius: 0.84, kind: "barricade" };
+    }
+
+    function createCoinMesh(kind) {
+      if (kind === "crystal") {
+        // 知識鑽石：上下兩個不同比例八面錐體對接 + 外圍旋轉細光環
+        const dg = new THREE.Group();
+        const mat = new THREE.MeshStandardMaterial({
+          color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.9,
+          metalness: 0.85, roughness: 0.12, transparent: true, opacity: 0.92
+        });
+        const topCone = new THREE.Mesh(new THREE.ConeGeometry(0.56, 0.65, 6), mat);
+        topCone.position.y = 0.32;
+        const botCone = new THREE.Mesh(new THREE.ConeGeometry(0.56, 0.95, 6), mat);
+        botCone.rotation.x = Math.PI;
+        botCone.position.y = -0.47;
+        const ring = new THREE.Mesh(
+          new THREE.TorusGeometry(0.84, 0.045, 8, 24),
+          new THREE.MeshStandardMaterial({ color: 0xa5f3fc, emissive: 0x22d3ee, emissiveIntensity: 1.0 })
+        );
+        ring.rotation.x = Math.PI / 2.6;
+        dg.add(topCone, botCone, ring);
+        dg.position.y = 1.05;
+        return dg;
+      }
+      // 雙面精緻金幣：外圈加厚立體邊框 + 中間內凹面 + 中央凸起菱形浮雕
+      const cg = new THREE.Group();
+      const goldMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xb45309, emissiveIntensity: 0.55, metalness: 0.92, roughness: 0.18 });
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.54, 0.11, 10, 24), goldMat);
+      const inner = new THREE.Mesh(new THREE.CylinderGeometry(0.47, 0.47, 0.12, 20), new THREE.MeshStandardMaterial({ color: 0xeab308, metalness: 0.88, roughness: 0.28 }));
+      inner.rotation.x = Math.PI / 2;
+      const emblem = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 0.85, metalness: 0.95, roughness: 0.15 }));
+      emblem.scale.set(1, 1, 0.45);
+      cg.add(rim, inner, emblem);
+      cg.position.y = 0.98;
+      return cg;
+    }
+
+    function spawnFX(x, y, z, colorHex, count = 12) {
+      burst(x, y, z, colorHex, count);
+    }
+
+    // =========================================================
+    // 6. 畫面切換、大廳渲染與嚴格防跳關邏輯
+    // =========================================================
+    const screenTitle = document.getElementById("screenTitle");
+    const screenHub = document.getElementById("screenHub");
+    const screenHUD = document.getElementById("screenHUD");
+    const modalOverlay = document.getElementById("modalOverlay");
+    const modalBox = document.getElementById("modalBox");
+
+    let mode = "title"; // title | hub | playing | paused
+    let currentLevelId = 1;
+    let hearts = 3;
+    let timeLeft = 18;
+    let invulnTimer = 0;
+    let shakeTimer = 0;
+    let slowTimer = 0;
+    let playerTargetX = 0;
+    const keys = {};
+
+    function showScreen(name) {
+      screenTitle.classList.add("hidden");
+      screenHub.classList.add("hidden");
+      screenHUD.classList.add("hidden");
+      if (name === "title") screenTitle.classList.remove("hidden");
+      if (name === "hub") { screenHub.classList.remove("hidden"); screenHub.classList.add("flex"); renderHub(); }
+      if (name === "hud") { screenHUD.classList.remove("hidden"); screenHUD.classList.add("flex"); }
+    }
+
+    function showModal(html) {
+      modalBox.innerHTML = html;
+      modalOverlay.classList.remove("hidden");
+      modalOverlay.classList.add("flex");
+    }
+    function closeModal() {
+      modalOverlay.classList.add("hidden");
+      modalOverlay.classList.remove("flex");
+    }
+
+    function renderHub() {
+      document.getElementById("hubCoins").textContent = save.coins;
+      document.getElementById("hubCrystals").textContent = save.cleared.length;
+      const grid = document.getElementById("chaptersGrid");
+      grid.innerHTML = "";
+
+      CHAPTERS.forEach((ch) => {
+        const chLevels = ALL_LEVELS.filter(l => l.chapter === ch.id);
+        const clearedCount = chLevels.filter(l => save.cleared.includes(l.id)).length;
+        const isChUnlocked = save.unlocked >= ch.range[0];
+
+        const card = document.createElement("div");
+        card.className = `glass rounded-3xl p-4 sm:p-5 bg-gradient-to-br ${ch.color} border ${isChUnlocked ? ch.border : "border-slate-700/70 opacity-85"}`;
+        card.innerHTML = `
+          <div class="flex items-start justify-between gap-2 mb-2">
+            <div>
+              <div class="text-lg sm:text-xl font-black flex items-center gap-2">
+                <span>${ch.icon}</span> 第 ${ch.id} 章：${ch.name}
+              </div>
+              <p class="text-xs text-slate-200 mt-1 leading-relaxed">${ch.desc}</p>
+            </div>
+            <span class="shrink-0 bg-slate-950/75 border border-slate-600 rounded-full px-3 py-1 text-xs font-extrabold">
+              ${isChUnlocked ? `${clearedCount}/5 關` : "🔒 鎖定"}
+            </span>
+          </div>
+          <div class="grid grid-cols-5 gap-2 mt-3" id="chBtns_${ch.id}"></div>
+        `;
+        grid.appendChild(card);
+
+        const btnRow = card.querySelector(`#chBtns_${ch.id}`);
+        chLevels.forEach((lvl) => {
+          const isCleared = save.cleared.includes(lvl.id);
+          const isUnlocked = lvl.id <= save.unlocked;
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = `game-btn rounded-xl py-2.5 px-1 text-center border text-xs font-extrabold ${
+            isCleared
+              ? "bg-emerald-500/35 border-emerald-300 text-emerald-100"
+              : isUnlocked
+                ? "bg-slate-900/85 border-sky-400 text-white"
+                : "bg-slate-950/70 border-slate-700 text-slate-400"
+          }`;
+          b.innerHTML = `${isCleared ? "💎" : isUnlocked ? (lvl.isBoss ? "👑" : "") : "🔒"}<br>${lvl.id}`;
+          b.onclick = () => {
+            if (!isUnlocked) {
+              SFX.error();
+              showToast(`請先完成前一關卡（第 ${lvl.id - 1} 關）！`);
+              return;
+            }
+            const chData = CHAPTERS.find(c => c.id === lvl.chapter);
+            buildLevel(lvl.id);
+            Object.assign(P, { x: 0, y: 0, vx: 0, vy: 0, face: 1, ground: null });
+            openStoryModal(lvl.id);
+          };
+          btnRow.appendChild(b);
+        });
+      });
+    }
+
+    function openStoryModal(levelId) {
+      currentLevelId = levelId;
+      mode = "paused";
+      const lvl = ALL_LEVELS[levelId - 1];
+      showModal(`
+        <span class="inline-block px-3 py-1 rounded-full text-xs font-bold mb-2 bg-sky-500/25 text-sky-200 border border-sky-400/40">
+          ${lvl.isBoss ? "👑 章節大魔王戰" : `第 ${lvl.id} 關`} ｜ ${lvl.title}
+        </span>
+        <div class="flex items-center gap-3 mb-3">
+          <div class="text-3xl w-12 h-12 rounded-2xl bg-slate-950 border border-slate-600 flex items-center justify-center">${lvl.npc.avatar}</div>
+          <div>
+            <div class="font-extrabold">${lvl.npc.name}</div>
+            <div class="text-xs text-sky-300">${lvl.npc.role}</div>
+          </div>
+        </div>
+        <div class="bg-amber-500/15 border border-amber-400/35 rounded-xl p-3 text-sm text-amber-100 leading-relaxed mb-3">
+          「${lvl.story}」
+        </div>
+        <ul class="list-disc pl-5 text-sm leading-relaxed mb-4">
+          <li>找到藍色「知」磚塊，從下方跳起用頭頂它，讀取本關知識卡。</li>
+          <li>收集 🎯 目標金幣，再碰終點旗杆進入封印測驗。</li>
+          <li>從上方踩扁怪物；A／D 移動，W／空白鍵跳躍（空中可再跳一次）。</li>
+        </ul>
+        <div class="flex justify-end gap-2">
+          <button id="mCancel" type="button" class="game-btn bg-slate-700 text-white rounded-xl px-4 py-2.5 text-sm font-bold">返回大廳</button>
+          <button id="mStart" type="button" class="game-btn bg-gradient-to-r from-emerald-400 to-green-500 text-slate-950 rounded-xl px-5 py-2.5 text-sm font-black">出發闖關！</button>
+        </div>
+      `);
+      document.getElementById("mCancel").onclick = () => { closeModal(); mode = "hub"; showScreen("hub"); };
+      document.getElementById("mStart").onclick = () => { closeModal(); startLevel(levelId); };
+    }
+
+    function knowledgeHTML(lvl) {
+      const list = (items) => `<ul>${items.map((t) => `<li>${t}</li>`).join("")}</ul>`;
+      const box = (color, title, body) => `<section class="kcard rounded-xl p-3.5 mb-3 border text-sm leading-relaxed ${color}"><h4>${title}</h4>${body}</section>`;
+      if (!lvl.card) return box("bg-slate-950/80 border-slate-600", "📘 預留內容", `<p>${lvl.wiki}</p>`);
+      return box("bg-sky-500/10 border-sky-400/40", "💡 核心觀念", list(lvl.card.idea))
+        + box("bg-emerald-500/10 border-emerald-400/40", "📌 生活實戰案例", list(lvl.card.case))
+        + box("bg-amber-500/15 border-amber-400/40", "🛡️ 理財防身口訣", `<p class="font-bold">${lvl.card.tip}</p>`);
+    }
+
+    // 理財知識圖鑑：只開放已解鎖的第 1～10 關
+    function openCodex(activeId) {
+      const open = LEVELS_1_TO_10.filter((l) => l.id <= save.unlocked);
+      const lvl = open.find((l) => l.id === activeId) || open[0];
+      showModal(`
+        <h3 class="text-xl font-extrabold mb-1">📖 理財知識圖鑑</h3>
+        <p class="text-xs text-slate-300 mb-3">已解鎖 ${open.length} / 10 張知識卡</p>
+        <div class="flex flex-wrap gap-1.5 mb-3" role="tablist">
+          ${open.map((l) => `<button type="button" role="tab" aria-selected="${l.id === lvl.id}" data-id="${l.id}" class="game-btn rounded-lg px-3 py-1.5 text-xs font-bold border ${l.id === lvl.id ? "bg-sky-400 text-slate-950 border-sky-300" : "bg-slate-950 border-slate-600"}">第 ${l.id} 關</button>`).join("")}
+        </div>
+        <h4 class="font-black text-lg mb-2">${lvl.title}</h4>
+        ${knowledgeHTML(lvl)}
+        <div class="flex justify-end"><button id="codexClose" type="button" class="game-btn bg-slate-700 rounded-xl px-5 py-2.5 text-sm font-bold">關閉圖鑑</button></div>
+      `);
+      modalBox.querySelectorAll("[data-id]").forEach((b) => { b.onclick = () => { SFX.click(); openCodex(Number(b.dataset.id)); }; });
+      document.getElementById("codexClose").onclick = () => { SFX.click(); closeModal(); };
+    }
+
+    function openQuizModal(levelId) {
+      mode = "paused";
+      const lvl = ALL_LEVELS[levelId - 1];
+      // 每次打亂選項順序，避免靠位置記答案
+      const order = lvl.quiz.options.map((_, i) => i).sort(() => Math.random() - 0.5);
+      const text = (i) => lvl.quiz.options[i].replace(/^[A-C]\.\s*/, "");
+      const letter = (pos) => "ABC"[pos];
+      const base = "text-left p-3.5 rounded-xl text-sm transition ";
+      let selected = null;
+      showModal(`
+        <span class="inline-block px-3 py-1 rounded-full text-xs font-bold mb-2 bg-amber-400/20 text-amber-200 border border-amber-400/35">🎓 生活情境判斷・答對才能解鎖下一關</span>
+        <h3 class="text-xl font-extrabold mb-2">第 ${lvl.id} 關：${lvl.title}</h3>
+        <p class="text-sm sm:text-base leading-relaxed mb-4">${lvl.quiz.question}</p>
+        <div id="qOpts" class="flex flex-col gap-2.5 mb-4"></div>
+        <div id="qFb" aria-live="polite" class="hidden"></div>
+        <div id="qAct" class="flex justify-end gap-2"><button id="qSubmit" type="button" class="game-btn bg-gradient-to-r from-yellow-300 to-amber-500 text-slate-950 rounded-xl px-5 py-2.5 text-sm font-black">送出答案</button></div>
+      `);
+      const qOpts = document.getElementById("qOpts");
+      const fb = document.getElementById("qFb");
+      order.forEach((idx, pos) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.dataset.index = idx;
+        b.className = base + "border border-slate-600 bg-slate-950/80";
+        b.textContent = `${letter(pos)}. ${text(idx)}`;
+        b.onclick = () => {
+          SFX.click();
+          selected = idx;
+          [...qOpts.children].forEach((el) => {
+            el.className = base + (el === b ? "border-2 border-sky-400 bg-sky-500/20 font-bold" : "border border-slate-600 bg-slate-950/80");
+          });
+        };
+        qOpts.appendChild(b);
+      });
+
+      document.getElementById("qSubmit").onclick = () => {
+        if (selected === null) {
+          SFX.error();
+          fb.className = "block rounded-xl p-3.5 text-sm mb-4 bg-rose-500/15 border border-rose-400/45";
+          fb.textContent = "請先選擇一個選項再送出！";
+          return;
+        }
+        const right = selected === lvl.quiz.answer;
+        [...qOpts.children].forEach((el) => { el.disabled = true; });
+        let head;
+        if (right) {
+          SFX.victory();
+          const bonus = lvl.isBoss ? 80 : 30;
+          const first = !save.cleared.includes(lvl.id);
+          if (first) { save.cleared.push(lvl.id); save.coins += bonus; save.vault = Math.round((save.vault || 0) * 105) / 100; }
+          if (lvl.id < 20) save.unlocked = Math.max(save.unlocked, lvl.id + 1);
+          persistSave();
+          head = first ? `✅ 答對了！解鎖下一關 + 💰 ${bonus} 金幣` : "✅ 答對了！複習完成";
+        } else {
+          SFX.error();
+          head = "❌ 再想想！看完解析後重新作答";
+        }
+        const why = lvl.quiz.why
+          ? `<ul class="mt-2 space-y-1">${order.map((idx, pos) => `<li>${idx === lvl.quiz.answer ? "✅" : "❌"} <strong>${letter(pos)}${idx === selected ? "（你的選擇）" : ""}</strong>：${lvl.quiz.why[idx]}</li>`).join("")}</ul>`
+          : "";
+        fb.className = `block rounded-xl p-3.5 text-sm leading-relaxed mb-4 border ${right ? "bg-emerald-500/15 border-emerald-400/45" : "bg-rose-500/15 border-rose-400/45"}`;
+        fb.innerHTML = `<strong>${head}</strong><div class="mt-2 font-bold">【知識解析】</div><p>${lvl.quiz.explain}</p>${why}`;
+        const act = document.getElementById("qAct");
+        act.innerHTML = `<button id="qNext" type="button" class="game-btn bg-gradient-to-r from-emerald-400 to-green-500 text-slate-950 rounded-xl px-5 py-2.5 text-sm font-black">${right ? "返回章節大廳" : "重新作答"}</button>`;
+        document.getElementById("qNext").onclick = () => {
+          SFX.click();
+          if (right) { closeModal(); mode = "hub"; showScreen("hub"); }
+          else openQuizModal(levelId);
+        };
+      };
+    }
+
+    function setProgress(ratio) {
+      const pct = Math.floor(Math.max(0, Math.min(1, ratio)) * 100);
+      document.getElementById("progFill").style.width = pct + "%";
+      document.getElementById("progRunner").style.left = pct + "%";
+      document.getElementById("progText").textContent = pct + "%";
+      document.getElementById("progBar").setAttribute("aria-valuenow", pct);
+    }
+
+    function openShop(msg = "") {
+      const vault = save.vault || 0, shield = save.shield || 0;
+      const btn = "game-btn rounded-xl px-4 py-2 text-sm font-bold ";
+      showModal(`
+        <h3 class="text-xl font-extrabold mb-1">🏪 理財商店與複利金庫</h3>
+        <p class="text-sm mb-3">手上金幣：<strong class="text-amber-300">${save.coins}</strong></p>
+        <section class="rounded-xl border border-emerald-400/40 bg-emerald-500/10 p-3.5 mb-3 text-sm">
+          <h4 class="font-black">🛡️ 緊急預備金護盾（60 金幣）</h4>
+          <p class="mb-2">抵銷一次傷害。目前 ${shield} / 3 個。</p>
+          <button id="buyShield" type="button" class="${btn}bg-emerald-500 text-slate-950">購買護盾</button>
+        </section>
+        <section class="rounded-xl border border-amber-400/40 bg-amber-500/10 p-3.5 mb-3 text-sm">
+          <h4 class="font-black">🏦 複利金庫：存款 ${vault.toFixed(2)}</h4>
+          <p class="mb-2">每首次通過一關，本利和增加 5%（遊戲模擬利率，非真實行情）。72÷5≈14，約 14 期翻倍。</p>
+          <div class="flex gap-2"><button id="vaultIn" type="button" class="${btn}bg-amber-400 text-slate-950">存入全部金幣</button><button id="vaultOut" type="button" class="${btn}bg-slate-700">全部提出</button></div>
+        </section>
+        <p class="text-sm mb-3 text-sky-200" aria-live="polite">${msg}</p>
+        <div class="flex justify-end"><button id="shopClose" type="button" class="${btn}bg-slate-700">離開商店</button></div>
+      `);
+      const done = (text) => { persistSave(); renderHub(); openShop(text); };
+      document.getElementById("buyShield").onclick = () => {
+        if (shield >= 3) return openShop("護盾已經帶滿了。");
+        if (save.coins < 60) { SFX.error(); return openShop("金幣不足。"); }
+        save.coins -= 60; save.shield = shield + 1; SFX.coin(); done("購買成功！");
+      };
+      document.getElementById("vaultIn").onclick = () => { save.vault = vault + save.coins; save.coins = 0; SFX.coin(); done("已存入金庫。"); };
+      document.getElementById("vaultOut").onclick = () => { const n = Math.floor(vault); save.coins += n; save.vault = vault - n; SFX.coin(); done(`提出 ${n} 金幣。`); };
+      document.getElementById("shopClose").onclick = closeModal;
+    }
+
+    function openFailModal(levelId) {
+      mode = "paused";
+      showModal(`
+        <h3 class="text-xl font-extrabold text-rose-300 mb-2">💥 血量歸零，挑戰失敗</h3>
+        <p class="text-sm text-slate-300 leading-relaxed mb-5">別灰心！從怪物正上方踩下去，跨越深淵時善用二段跳。</p>
+        <div class="flex justify-end gap-2">
+          <button id="fHub" type="button" class="game-btn bg-slate-700 text-white rounded-xl px-4 py-2.5 text-sm font-bold">返回大廳</button>
+          <button id="fRetry" type="button" class="game-btn bg-gradient-to-r from-yellow-300 to-amber-500 text-slate-950 rounded-xl px-5 py-2.5 text-sm font-black">重新挑戰</button>
+        </div>
+      `);
+      document.getElementById("fHub").onclick = () => { closeModal(); mode = "hub"; showScreen("hub"); };
+      document.getElementById("fRetry").onclick = () => { closeModal(); startLevel(levelId); };
+    }
+
+    // =========================================================
+    // 7. 遊戲主迴圈（含動態特效、紅光閃爍與鏡頭震動）
+    // =========================================================
+    // =========================================================
+    // 7. 2.5D 橫向平台闖關引擎
+    // =========================================================
+    const HERO_W = 0.38, HERO_H = 2.0, GRAVITY = 32, RUN = 8.2;
+    const levelGroup = new THREE.Group();
+    scene.add(levelGroup);
+    hero.scale.setScalar(0.8);
+    const heroShadow = hero.children[0];
+    let L = null;                       // 目前關卡資料
+    const P = { x: 0, y: 0, vx: 0, vy: 0, face: 1, ground: null, coyote: 0, jumps: 0, safeX: 0 };
+    let jumpBuffer = 0, jumpCut = false, lastTime = 0, dustClock = 0;
+    const FOE_NAMES = { barricade: "衝動消費怪", spike: "高利貸尖刺怪", ghost: "詐騙幽靈", boss: "財富大魔王" };
+
+    function blockTexture(label, bg, edge) {
+      return canvasTex(128, 128, (g) => {
+        g.fillStyle = bg; g.fillRect(0, 0, 128, 128);
+        g.strokeStyle = edge; g.lineWidth = 12; g.strokeRect(6, 6, 116, 116);
+        g.fillStyle = edge;
+        [[20, 20], [108, 20], [20, 108], [108, 108]].forEach(([x, y]) => g.fillRect(x - 4, y - 4, 8, 8));
+        g.fillStyle = "#fff"; g.font = "900 78px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+        g.lineWidth = 9; g.strokeText(label, 64, 68); g.fillText(label, 64, 68);
+      });
+    }
+    const MAT_Q = new THREE.MeshBasicMaterial({ map: blockTexture("?", "#f5b301", "#8a5200") });
+    const MAT_K = new THREE.MeshBasicMaterial({ map: blockTexture("知", "#2563eb", "#fde047") });
+    const MAT_USED = new THREE.MeshLambertMaterial({ color: 0x6b5a45 });
+
+    function seeded(seed) {
+      let a = seed * 9973 + 17;
+      return () => { a = (a * 16807) % 2147483647; return a / 2147483647; };
+    }
+
+    function disposeLevel() {
+      levelGroup.traverse((o) => { if (o.isInstancedMesh || o.isPoints) o.material.dispose(); });
+      while (levelGroup.children.length) levelGroup.remove(levelGroup.children[0]);
+    }
+
+    function buildLevel(levelId) {
+      disposeLevel();
+      const lvl = ALL_LEVELS[levelId - 1];
+      const theme = CHAPTERS.find((c) => c.id === lvl.chapter).theme;
+      buildEnvironment(theme);
+      const t = THEMES[theme], R = seeded(levelId), batch = createBatch();
+      L = { lvl, solids: [], coins: [], foes: [], got: 0, total: 0, goal: 0, flagX: 0, flag: null, time: 0, done: false, warned: 0 };
+
+      const solid = (x0, x1, y0, y1, extra = {}) => {
+        const s = Object.assign({ x0, x1, y0, y1, dx: 0 }, extra);
+        L.solids.push(s);
+        return s;
+      };
+      const ground = (x0, x1) => {
+        const w = x1 - x0, cx = (x0 + x1) / 2;
+        solid(x0, x1, -6, 0, { safe: true });
+        batch.add("box", cx, -3.2, 0, w, 5.6, 3.4, theme === "sky" ? 0xc99b6d : t.walls[0]);
+        batch.add("box", cx, -0.2, 0, w, 0.4, 3.6, theme === "forest" || theme === "sky" ? 0x3fbf6f : 0x52647f);
+        batch.add("box", cx, -0.45, 1.83, w, 0.1, 0.08, t.glow, true);
+        for (let x = x0 + 0.6; x < x1 - 0.3; x += 1.2) {
+          for (let row = 0; row < 4; row++) batch.add("box", x + (row % 2) * 0.3, -1.1 - row * 1.15, 1.74, 0.95, 0.95, 0.08, t.walls[(row + Math.floor(x)) & 1 ? 1 : 2]);
+          if (R() < 0.25) batch.add("gem", x, 0.16, -1.2, 0.3, 0.45, 0.3, t.neon[Math.floor(R() * 4)], true);
+        }
+      };
+      const bricks = (x, y, n) => {
+        solid(x - 0.55, x - 0.55 + n * 1.1, y, y + 0.8);
+        for (let i = 0; i < n; i++) {
+          batch.add("box", x + i * 1.1, y + 0.4, 0, 1.06, 0.8, 1.5, 0xb45a32);
+          batch.add("box", x + i * 1.1, y + 0.4, 0.77, 1.06, 0.07, 0.03, 0x5c2a14);
+          batch.add("box", x + i * 1.1, y + 0.6, 0.77, 0.07, 0.4, 0.03, 0x5c2a14);
+        }
+      };
+      const qblock = (x, y, key) => {
+        const mesh = new THREE.Mesh(GEO.box, key ? MAT_K : MAT_Q);
+        mesh.scale.set(1.15, 1.1, 1.3);
+        mesh.position.set(x, y + 0.55, 0);
+        levelGroup.add(mesh);
+        solid(x - 0.575, x + 0.575, y, y + 1.1, { q: true, key, mesh, baseY: y + 0.55, bump: 0, used: false });
+        if (key) batch.halo(x, y + 0.55, 0.8, 0xfde047);
+      };
+      const coin = (x, y, kind = "coin") => {
+        const mesh = createCoinMesh(kind);
+        mesh.scale.setScalar(kind === "coin" ? 0.6 : 0.5);
+        mesh.position.set(x, y, 0);
+        levelGroup.add(mesh);
+        L.coins.push({ mesh, x, y, kind });
+        L.total += kind === "coin" ? 1 : 3;
+      };
+      const pipe = (x, h) => {
+        solid(x - 0.95, x + 0.95, 0, h);
+        batch.add("cyl", x, (h - 0.5) / 2, 0, 1.6, h - 0.5, 1.6, 0x16a34a);
+        batch.add("cyl", x, h - 0.25, 0, 1.95, 0.5, 1.95, 0x22c55e);
+        batch.add("box", x - 0.45, (h - 0.5) / 2, 0.75, 0.14, h - 0.5, 0.1, 0xbbf7d0, true);
+        batch.add("cyl", x, h + 0.005, 0, 1.45, 0.01, 1.45, 0x052e16, true);
+      };
+      const foe = (type, x, min, max) => {
+        const e = createEnemyMesh(type);
+        const boss = e.kind === "boss";
+        const size = boss ? 0.9 : 0.8;
+        e.mesh.scale.setScalar(size);
+        e.mesh.position.set(x, 0, 0);
+        levelGroup.add(e.mesh);
+        L.foes.push({ mesh: e.mesh, kind: e.kind, size, x, min, max, dir: -1, hp: boss ? 3 : 1, half: boss ? 1.0 : 0.62, h: boss ? 2.8 : e.kind === "barricade" ? 1.0 : 1.5, speed: boss ? 2.4 : 1.6 + levelId * 0.08, squash: 0, stun: 0 });
+      };
+      const types = [lvl.enemyType === "boss_wizard" ? "ghost_purple" : lvl.enemyType, "barricade", "spike_red", "ghost_purple"];
+      const foeType = () => types[R() < 0.55 ? 0 : 1 + Math.floor(R() * 3)];
+
+      // 起點
+      ground(-10, 16);
+      [5, 6.5, 8].forEach((x) => coin(x, 1.2));
+      qblock(11, 3.2, false);
+      let x = 16;
+      const sections = 6 + Math.floor(levelId / 3);
+      for (let i = 0; i < sections; i++) {
+        const kind = i % 4;
+        if (kind === 0) {                       // 磚塊 + 問號
+          ground(x, x + 20);
+          bricks(x + 5, 3.2, 2); qblock(x + 7.75, 3.2, i === 0); bricks(x + 9.4, 3.2, 2);
+          for (let k = 0; k < 4; k++) coin(x + 5 + k * 1.7, 4.7);
+          foe(foeType(), x + 14, x + 9, x + 18);
+          x += 20;
+        } else if (kind === 1) {                // 深淵 + 水管
+          const gap = 3.4 + R() * 1.2;
+          [0.2, 0.5, 0.8].forEach((k) => coin(x + gap * k, 2 + Math.sin(k * Math.PI) * 1.4));
+          x += gap;
+          ground(x, x + 18);
+          pipe(x + 6, 1.6 + R() * 0.8);
+          foe(foeType(), x + 11, x + 8, x + 16);
+          coin(x + 6, 3.8, "crystal");
+          qblock(x + 14, 3.2, false);
+          x += 18;
+        } else if (kind === 2) {                // 移動浮空平台
+          const w = 9;
+          const mesh = new THREE.Group();
+          [[0, -0.25, 0, 3.2, 0.5, 2.4, 0xf59e0b], [0, -0.6, 0, 2.6, 0.2, 1.8, 0x475569], [0, -0.02, 1.22, 3.2, 0.1, 0.06, 0xfef08a]].forEach((p) => {
+            const m = new THREE.Mesh(GEO.box, new THREE.MeshLambertMaterial({ color: p[6] }));
+            m.position.set(p[0], p[1], p[2]); m.scale.set(p[3], p[4], p[5]); mesh.add(m);
+          });
+          mesh.position.set(x + w / 2, 0, 0);
+          levelGroup.add(mesh);
+          solid(x + w / 2 - 1.6, x + w / 2 + 1.6, -0.5, 0, { moving: true, mesh, center: x + w / 2, range: w / 2 - 2.2, phase: R() * 6 });
+          [2.5, 4.5, 6.5].forEach((k) => coin(x + k, 2.4));
+          x += w;
+          ground(x, x + 9);
+          [3, 4.5, 6].forEach((k) => coin(x + k, 1.2));
+          x += 9;
+        } else {                                // 高低階梯平台
+          ground(x, x + 22);
+          bricks(x + 3, 2.2, 3); bricks(x + 9, 4.4, 3); bricks(x + 15, 2.6, 2);
+          [4, 5].forEach((k) => coin(x + k, 3.8));
+          [9, 10.1, 11.2].forEach((k) => coin(x + k, 6));
+          coin(x + 15.6, 4.3, "crystal");
+          foe(foeType(), x + 12, x + 7, x + 20);
+          x += 22;
+        }
+      }
+      // 終點：旗杆與城堡
+      ground(x, x + 40);
+      if (lvl.isBoss) foe("boss_wizard", x + 11, x + 5, x + 17);
+      for (let k = 0; k < 5; k++) { solid(x + 17 + k, x + 18 + k, 0, (k + 1) * 0.6); batch.add("box", x + 17.5 + k, (k + 1) * 0.3, 0, 0.96, (k + 1) * 0.6, 1.5, 0xb45a32); }
+      L.flagX = x + 27;
+      batch.add("cyl", L.flagX, 4, 0, 0.18, 8, 0.18, 0xe5e7eb);
+      batch.add("ball", L.flagX, 8.15, 0, 0.5, 0.5, 0.5, 0xfacc15, true);
+      batch.add("box", L.flagX, 0.2, 0, 1, 0.4, 1, 0x64748b);
+      L.flag = new THREE.Mesh(GEO.box, new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+      L.flag.scale.set(1.8, 1.1, 0.08);
+      L.flag.position.set(L.flagX - 1, 7.1, 0);
+      levelGroup.add(L.flag);
+      const cx = L.flagX + 7;
+      batch.add("box", cx, 2, -1.2, 6, 4, 2, 0xd6b48a);
+      for (let k = -2.5; k <= 2.5; k += 1.25) batch.add("box", cx + k, 4.3, -1.2, 0.65, 0.65, 2, 0xd6b48a);
+      [-3.4, 3.4, 0].forEach((o) => {
+        const h = o ? 5.4 : 7;
+        batch.add("cyl", cx + o, h / 2, -1.4, 1.7, h, 1.7, 0xc9a277);
+        batch.add("cone", cx + o, h + 1, -1.4, 2.2, 2, 2.2, 0xdc2626);
+        batch.add("box", cx + o, h - 1.2, -0.5, 0.4, 0.8, 0.1, 0xfef08a, true);
+      });
+      batch.add("box", cx, 1.1, -0.15, 1.5, 2.2, 0.1, 0x3f2a1d);
+      batch.build(levelGroup);
+      L.end = x + 40;
+      L.goal = Math.round(L.total * 0.5);
+    }
+
+    function resetKeys() {
+      Object.keys(keys).forEach((k) => { keys[k] = false; });
+      jumpBuffer = 0;
+    }
+    function updateHud() {
+      document.getElementById("hudHearts").textContent = "❤️".repeat(Math.max(0, hearts)) + "🖤".repeat(Math.max(0, 3 - hearts)) + (save.shield ? ` 🛡️×${save.shield}` : "");
+      document.getElementById("hudCoins").textContent = save.coins;
+      document.getElementById("hudGoal").textContent = `${L.got}/${L.goal}`;
+    }
+
+    function startLevel(levelId) {
+      currentLevelId = levelId;
+      buildLevel(levelId);
+      const lvl = L.lvl, ch = CHAPTERS.find((c) => c.id === lvl.chapter);
+      Object.assign(P, { x: 0, y: 0, vx: 0, vy: 0, face: 1, ground: null, coyote: 0, jumps: 0, safeX: 0 });
+      hearts = 3; invulnTimer = 0; shakeTimer = 0;
+      resetKeys();
+      if (document.activeElement) document.activeElement.blur();
+      document.getElementById("hudStageName").textContent = `第 ${lvl.id} 關：${lvl.title}`;
+      document.getElementById("hudThemeName").textContent = `${ch.icon} ${ch.name}`;
+      document.getElementById("hudBossBanner").classList.toggle("hidden", !lvl.isBoss);
+      updateHud();
+      setProgress(0);
+      showScreen("hud");
+      mode = "playing";
+    }
+
+    function collectCoins(n, wallet, x, y) {
+      L.got += n;
+      save.coins += wallet;
+      popText(x, y, 0, `+${wallet}`, n > 1 ? "#7dd3fc" : "#fde047");
+      persistSave();
+      updateHud();
+    }
+
+    function hurt(fromX, falling) {
+      if (!falling && invulnTimer > 0) return;
+      invulnTimer = 1.6;
+      shakeTimer = 0.3;
+      if (save.shield > 0) {
+        save.shield -= 1;
+        persistSave();
+        SFX.bump();
+        showToast("🛡️ 緊急預備金護盾幫你擋下這次損失！");
+      } else {
+        hearts -= 1;
+        SFX.hit();
+        const flash = document.getElementById("damageFlash");
+        flash.style.opacity = "1";
+        setTimeout(() => { flash.style.opacity = "0"; }, 180);
+      }
+      spawnFX(P.x, P.y + 1, 0, 0xf43f5e, 10);
+      if (falling) Object.assign(P, { x: P.safeX, y: 0.5, vx: 0, vy: 0, jumps: 0, ground: null });
+      else { P.vy = 8; P.x += P.x < fromX ? -1 : 1; }
+      updateHud();
+      if (hearts <= 0) openFailModal(currentLevelId);
+    }
+
+    function openScroll() {
+      mode = "paused";
+      resetKeys();
+      showModal(`
+        <h3 class="text-xl font-extrabold mb-3">📘 知識卷軸｜第 ${L.lvl.id} 關：${L.lvl.title}</h3>
+        ${knowledgeHTML(L.lvl)}
+        <div class="flex justify-end"><button id="scrollOk" type="button" class="game-btn bg-gradient-to-r from-emerald-400 to-green-500 text-slate-950 rounded-xl px-5 py-2.5 text-sm font-black">收下知識，繼續闖關</button></div>
+      `);
+      document.getElementById("scrollOk").onclick = () => { closeModal(); resetKeys(); document.activeElement.blur(); mode = "playing"; };
+    }
+
+    function hitBlock(s) {
+      SFX.bump();
+      if (s.used) {
+        if (s.key) openScroll();                // 知識磚塊可重複閱讀
+        return;
+      }
+      s.used = true;
+      s.bump = 0.25;
+      s.mesh.material = MAT_USED;
+      spawnFX(s.mesh.position.x, s.y1 + 0.5, 0, 0xfacc15, 10);
+      collectCoins(s.key ? 3 : 2, s.key ? 15 : 10, s.mesh.position.x, s.y1);
+      if (s.key) openScroll();
+    }
+
+    const overlaps = (s, x, y) => x + HERO_W > s.x0 && x - HERO_W < s.x1 && y < s.y1 - 0.02 && y + HERO_H > s.y0 + 0.02;
+
+    function stepGame(dt, now) {
+      L.time += dt;
+      invulnTimer = Math.max(0, invulnTimer - dt);
+      shakeTimer = Math.max(0, shakeTimer - dt);
+
+      // 移動平台與磚塊彈跳動畫
+      L.solids.forEach((s) => {
+        if (s.moving) {
+          const nx = s.center + Math.sin(L.time * 1.2 + s.phase) * s.range;
+          s.dx = nx - s.mesh.position.x;
+          s.mesh.position.x = nx; s.x0 = nx - 1.6; s.x1 = nx + 1.6;
+        }
+        if (s.q) {
+          s.bump = Math.max(0, s.bump - dt);
+          s.mesh.position.y = s.baseY + Math.sin((s.bump / 0.25) * Math.PI) * 0.45;
+        }
+      });
+      if (P.ground && P.ground.moving) P.x += P.ground.dx;
+
+      // 水平移動
+      const dir = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
+      P.vx += (dir * RUN - P.vx) * Math.min(1, dt * (P.ground ? 14 : 8));
+      if (dir) P.face = dir;
+      P.x = Math.max(-8, Math.min(L.end - 2, P.x + P.vx * dt));
+      L.solids.forEach((s) => {
+        if (!overlaps(s, P.x, P.y)) return;
+        P.x = P.x < (s.x0 + s.x1) / 2 ? s.x0 - HERO_W : s.x1 + HERO_W;
+        P.vx = 0;
+      });
+
+      // 跳躍：緩衝、土狼時間、二段跳、長按跳更高
+      P.coyote = P.ground ? 0.1 : P.coyote - dt;
+      jumpBuffer -= dt;
+      if (jumpBuffer > 0) {
+        const first = P.coyote > 0;
+        if (first || P.jumps < 2) {
+          P.vy = first ? 13.4 : 11.8;
+          P.jumps = first ? 1 : 2;
+          P.coyote = 0; jumpBuffer = 0; jumpCut = false; P.ground = null;
+          SFX.jump();
+          if (!first) spawnFX(P.x, P.y + 0.2, 0, 0x7dd3fc, 3);
+        }
+      }
+      const held = keys.KeyW || keys.Space || keys.ArrowUp;
+      if (!held && !jumpCut && P.vy > 4) { P.vy *= 0.6; jumpCut = true; }
+
+      // 重力與落地偵測
+      P.vy = Math.max(-20, P.vy - GRAVITY * dt);
+      const prevY = P.y;
+      let ny = P.y + P.vy * dt, head = null, headOverlap = 0;
+      P.ground = null;
+      L.solids.forEach((s) => {
+        if (!(P.x + HERO_W > s.x0 && P.x - HERO_W < s.x1)) return;
+        if (P.vy <= 0 && prevY >= s.y1 - 0.06 && ny <= s.y1) {
+          ny = s.y1; P.vy = 0; P.ground = s; P.jumps = 0;
+        } else if (P.vy > 0 && prevY + HERO_H <= s.y0 + 0.06 && ny + HERO_H >= s.y0) {
+          const o = Math.min(P.x + HERO_W, s.x1) - Math.max(P.x - HERO_W, s.x0);
+          if (o > headOverlap) { head = s; headOverlap = o; }
+        }
+      });
+      if (head) { ny = head.y0 - HERO_H; P.vy = -1; }
+      P.y = ny;
+      if (head && head.q) hitBlock(head);
+      if (mode !== "playing") return;
+      if (P.ground && P.ground.safe && P.x > P.ground.x0 + 1.5 && P.x < P.ground.x1 - 1.5) P.safeX = P.x;
+      if (P.y < -8) { hurt(P.x, true); return; }
+
+      // 金幣
+      for (let i = L.coins.length - 1; i >= 0; i--) {
+        const c = L.coins[i];
+        c.mesh.rotation.y += dt * 4;
+        if (Math.abs(c.x - P.x) < 0.85 && c.y > P.y - 0.4 && c.y < P.y + HERO_H + 0.5) {
+          const gem = c.kind === "crystal";
+          if (gem) SFX.diamond(); else SFX.coin();
+          spawnFX(c.x, c.y, 0, gem ? 0x38bdf8 : 0xfacc15, gem ? 12 : 6);
+          levelGroup.remove(c.mesh);
+          L.coins.splice(i, 1);
+          collectCoins(gem ? 3 : 1, gem ? 12 : 5, c.x, c.y);
+        }
+      }
+
+      // 怪物巡邏與踩踏
+      for (let i = L.foes.length - 1; i >= 0; i--) {
+        const e = L.foes[i];
+        if (e.squash > 0) {
+          e.squash -= dt;
+          e.mesh.scale.set(e.size * 1.35, e.size * 0.18, e.size * 1.35);
+          if (e.squash <= 0) { levelGroup.remove(e.mesh); L.foes.splice(i, 1); }
+          continue;
+        }
+        e.stun = Math.max(0, e.stun - dt);
+        e.x += e.dir * e.speed * dt;
+        if (e.x < e.min) { e.x = e.min; e.dir = 1; }
+        if (e.x > e.max) { e.x = e.max; e.dir = -1; }
+        e.mesh.position.set(e.x, e.kind === "ghost" ? Math.abs(Math.sin(now * 0.005 + i)) * 0.25 : 0, 0);
+        e.mesh.rotation.y = Math.sin(now * 0.004 + i) * 0.25;
+        if (e.stun > 0 || Math.abs(P.x - e.x) > e.half + HERO_W || P.y > e.h + 0.1 || P.y + HERO_H < 0.1) continue;
+        if (P.vy < 0 && prevY >= e.h - 0.55) {
+          P.vy = keys.KeyW || keys.Space || keys.ArrowUp ? 13 : 9.5;
+          P.jumps = 1; jumpCut = false; P.y = e.h;
+          e.hp -= 1; e.stun = 0.5;
+          SFX.stomp();
+          spawnFX(e.x, e.h, 0, 0xc084fc, 14);
+          if (e.hp <= 0) {
+            e.squash = 0.4;
+            popText(e.x, e.h + 0.8, 0, "踩扁！", "#f9a8d4");
+            showToast(`踩扁了${FOE_NAMES[e.kind]}！`);
+            collectCoins(e.kind === "boss" ? 5 : 2, e.kind === "boss" ? 40 : 10, e.x, e.h);
+          } else showToast(`大魔王還要再踩 ${e.hp} 次！`);
+        } else {
+          hurt(e.x, false);
+          if (mode !== "playing") return;
+        }
+      }
+
+      // 終點旗杆
+      L.warned = Math.max(0, L.warned - dt);
+      if (!L.done && P.x >= L.flagX - 0.5) {
+        if (L.got >= L.goal) {
+          L.done = true;
+          setProgress(1);
+          SFX.victory();
+          resetKeys();
+          mode = "paused";
+          L.flag.position.y = 1.2;
+          openQuizModal(currentLevelId);
+          return;
+        }
+        P.x = L.flagX - 0.55;
+        if (L.warned <= 0) { L.warned = 2; showToast(`金幣還差 ${L.goal - L.got} 枚，回頭找找看！`); }
+      }
+
+      if (P.ground && Math.abs(P.vx) > 2) {
+        dustClock += dt;
+        if (dustClock > 0.07) { dustClock = 0; dust.emit(P.x - P.face * 0.4, P.y + 0.1, 0.3, 0xdbe4f0, -P.face * 1.5, 0.8, 0.5, 0.4); }
+      }
+      setProgress(P.x / L.flagX);
+      document.getElementById("hudTime").textContent = Math.floor(L.time);
+    }
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.033, (now - lastTime) / 1000 || 0.016);
+      lastTime = now;
+      if (mode === "playing") stepGame(dt, now);
+
+      const menu = mode === "title" || mode === "hub";
+      const run = now * 0.015;
+      const moving = mode === "playing" && Math.abs(P.vx) > 0.8;
+      const swing = moving && P.ground ? Math.sin(run) * 0.8 : mode === "playing" && !P.ground ? 0.6 : 0;
+      heroRig.leftArm.rotation.x = swing; heroRig.rightArm.rotation.x = -swing;
+      heroRig.leftLeg.rotation.x = -swing; heroRig.rightLeg.rotation.x = swing;
+      heroRig.cape.rotation.x = 0.3 + (moving ? Math.sin(run * 1.4) * 0.15 + 0.2 : 0);
+      hero.position.set(menu ? 2 : P.x, menu ? 0 : P.y, 0);
+      hero.rotation.set(0, P.face > 0 ? -2.0 : 2.0, 0);
+      hero.visible = invulnTimer <= 0 || Math.floor(invulnTimer * 15) % 2 === 0;
+      heroShadow.visible = menu || !!P.ground;
+
+      // 側面跟隨鏡頭（直式螢幕自動拉遠）
+      const dist = Math.min(28, 16 / Math.min(1, camera.aspect * 0.85));
+      const fx = menu ? 14 + Math.sin(now * 0.0002) * 12 : P.x + 3 * Math.min(1, camera.aspect);
+      const fy = menu ? 0 : Math.max(0, P.y) * 0.55;
+      const shake = shakeTimer > 0 ? (Math.random() - 0.5) * 0.35 : 0;
+      camera.position.set(fx + shake, fy + 5 + shake, dist);
+      camera.lookAt(fx + shake, fy + 2.4, 0);
+      updateWorld(dt, now, fx);
+      renderer.render(scene, camera);
+    }
+
+    const JUMP_KEYS = ["KeyW", "Space", "ArrowUp"];
+    window.addEventListener("keydown", (e) => {
+      keys[e.code] = true;
+      if (mode !== "playing") return;
+      if (JUMP_KEYS.includes(e.code)) { if (!e.repeat) jumpBuffer = 0.12; e.preventDefault(); }
+      else if (e.code.startsWith("Arrow")) e.preventDefault();
+    });
+    window.addEventListener("keyup", e => { keys[e.code] = false; });
+    window.addEventListener("blur", () => { Object.keys(keys).forEach((k) => { keys[k] = false; }); });
+
+    const bindHold = (el, k) => {
+      el.addEventListener("pointerdown", () => { keys[k] = true; });
+      el.addEventListener("pointerup", () => { keys[k] = false; });
+      el.addEventListener("pointerleave", () => { keys[k] = false; });
+      el.addEventListener("pointercancel", () => { keys[k] = false; });
+    };
+    bindHold(document.getElementById("touchLeft"), "ArrowLeft");
+    bindHold(document.getElementById("touchRight"), "ArrowRight");
+
+    const touchJump = document.getElementById("touchJump");
+    bindHold(touchJump, "Space");
+    touchJump.addEventListener("pointerdown", () => { jumpBuffer = 0.12; });
+    document.querySelectorAll("#screenHUD button").forEach((b) => { b.style.touchAction = "none"; });
+
+    document.getElementById("btnToggleSoundHub").onclick = () => setSfxEnabled(!sfxEnabled);
+    document.getElementById("btnToggleMusicHub").onclick = () => setMusicEnabled(!musicEnabled);
+    document.getElementById("btnResetProgress").onclick = () => {
+      SFX.click();
+      showModal(`
+        <h3 class="text-xl font-extrabold mb-2">確定要重置所有進度嗎？</h3>
+        <p class="text-sm text-slate-300 mb-5">重置後所有水晶、金幣與解鎖關卡都會回到第 1 關。</p>
+        <div class="flex justify-end gap-2">
+          <button id="rc" type="button" class="game-btn bg-slate-700 text-white rounded-xl px-4 py-2 text-sm font-bold">取消</button>
+          <button id="rk" type="button" class="game-btn bg-rose-600 text-white rounded-xl px-4 py-2 text-sm font-bold">確定重置</button>
+        </div>
+      `);
+      document.getElementById("rc").onclick = closeModal;
+      document.getElementById("rk").onclick = () => {
+        save = { ...defaultSave, cleared: [] };
+        persistSave();
+        closeModal();
+        renderHub();
+        showToast("已重置冒險進度！");
+      };
+    };
+
+    document.getElementById("btnStart").onclick = () => { SFX.click(); mode = "hub"; showScreen("hub"); };
+    document.getElementById("btnBackTitle").onclick = () => { SFX.click(); mode = "title"; showScreen("title"); };
+    document.getElementById("btnBackHub").onclick = () => { SFX.click(); resetKeys(); mode = "hub"; showScreen("hub"); };
+
+    // 瀏覽器規定：第一次點擊或按鍵後才能播放聲音
+    const unlockAudio = () => {
+      window.removeEventListener("pointerdown", unlockAudio);
+      window.removeEventListener("keydown", unlockAudio);
+      startBGM();
+    };
+    window.addEventListener("pointerdown", unlockAudio);
+    window.addEventListener("keydown", unlockAudio);
+
+    document.getElementById("btnCodexTitle").onclick = () => { SFX.click(); openCodex(); };
+    document.getElementById("btnCodexHub").onclick = () => { SFX.click(); openCodex(); };
+
+    document.getElementById("btnShop").onclick = () => { SFX.click(); openShop(); };
+
+    window.onload = () => {
+      handleResize();
+      buildLevel(1);
+      syncAudioButtons();
+      showScreen("title");
+      requestAnimationFrame(animate);
+    };
+  </script>
+</body>
+</html>
