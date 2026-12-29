@@ -1,0 +1,27 @@
+Try this game
+pls
+p
+l
+s
+I'm
+a
+student
+,
+I’m
+planning
+to
+enter
+this
+into
+a
+competition
+—
+could
+you
+give
+me
+some
+feedback
+?
+?
+https://forms.gle/LbifLfWzgwQn7hF89
